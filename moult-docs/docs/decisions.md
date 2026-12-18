@@ -44,3 +44,15 @@ First-party events table, written by a lightweight server endpoint with bot filt
 
 ## D14. AI
 Vercel AI SDK, provider by env. Outputs land as drafts with a "generated" source marker. No code path publishes AI output without an explicit human action. Workspace-level setting controls whether AI features are on.
+
+## D15. UI dependencies (Phase 0)
+- `radix-ui` (unified package): behavior and accessibility for dialog, alert dialog, dropdown, select, tabs, tooltip, checkbox, switch, label, slot. It is what shadcn/ui builds on; we hand-style every primitive to our tokens instead of copying shadcn's default styles.
+- `cmdk`: command menu filtering and keyboard model. Rendered inside our Radix dialog.
+- `sonner`: toasts, used unstyled and themed with tokens.
+- `clsx` + `tailwind-merge`: class composition so callers can override primitive classes predictably. `tailwind-merge` is extended with our custom type scale.
+- `lucide-react`: icons (already in the stack).
+- `@playwright/test` + `@axe-core/playwright`: screenshots and accessibility checks (already in the stack).
+Not added: `class-variance-authority` (variant maps are plain objects), any theme provider library (a class on `<html>` is enough).
+
+## D16. Token enforcement
+The Tailwind theme resets colors, fonts, type scale, radii, shadows and animations to `initial`, then defines only Moult tokens, so off-token utilities do not compile. ESLint `no-restricted-syntax` rejects hex literals and arbitrary Tailwind values in `src/` outside `src/lib/tokens`. Arbitrary variants (`data-[state=open]:`, `[&_svg]:`) and CSS variable shorthands for Radix-provided sizes (`w-(--radix-select-trigger-width)`) stay allowed.
