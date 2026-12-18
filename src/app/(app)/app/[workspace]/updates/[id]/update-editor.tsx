@@ -1,40 +1,29 @@
 "use client";
 
 import type { Editor, JSONContent } from "@tiptap/core";
-import {
-  ArrowLeft,
-  Check,
-  CircleAlert,
-  ExternalLink,
-  Eye,
-  History,
-  LoaderCircle,
-  MoreHorizontal,
-  Trash2,
-  Undo2,
-} from "lucide-react";
+import { ArrowLeft, Check, CircleAlert, Eye, History, LoaderCircle, MessageSquareWarning } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { VisualEditor } from "@/components/editor/visual-editor";
-import { Badge } from "@/components/ui/badge";
+import { CategoryLabel } from "@/components/updates/category-badge";
+import { StatusBadge } from "@/components/updates/status-badge";
+import { TagInput } from "@/components/updates/tag-input";
+import { uploadImage } from "@/components/uploads/upload-image";
 import { Button, buttonClasses } from "@/components/ui/button";
-import { ConfirmDialog, Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Field, FieldError, FieldHint, Input, Label, Textarea } from "@/components/ui/field";
-import { formatDate, formatRelative } from "@/lib/format";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { formatDate } from "@/lib/format";
 import { parseMdx, stringifyMdx, type MdxIssue } from "@/lib/mdx";
 import { mdastToTiptap, tiptapToMdast } from "@/lib/mdx/tiptap";
 import { slugify } from "@/lib/slug";
-import { deleteUpdateAction, publishAction, restoreRevisionAction, saveDraftAction, unpublishAction } from "../../../actions";
+import { formatInZone } from "@/lib/timezone";
+import type { Transition, UpdateStatus } from "@/lib/workflow";
+import { saveDraftAction } from "../../../update-actions";
+import { HistoryDialog, type Revision } from "./history-dialog";
+import { WorkflowActions } from "./workflow-actions";
 
 const SourceEditor = dynamic(() => import("@/components/editor/source-editor").then((mod) => mod.SourceEditor), {
   ssr: false,
@@ -46,15 +35,34 @@ type UpdateProps = {
   slug: string;
   summary: string;
   contentMdx: string;
-  status: "draft" | "in_review" | "scheduled" | "published" | "archived";
-  productName: string;
+  status: UpdateStatus;
+  trashed: boolean;
+  productId: string;
+  categoryId: string | null;
+  authorId: string | null;
+  version: string | null;
+  releaseDate: string | null;
+  tags: string[];
+  reviewNote: string | null;
   publishedAt: string | null;
+  scheduledFor: string | null;
   updatedAt: string;
 };
 
-type Snapshot = { title: string; summary: string; contentMdx: string };
+type Option = { id: string; name: string };
 
-type Revision = { id: string; reason: string; title: string; authorName: string | null; createdAt: string };
+type Details = {
+  productId: string;
+  categoryId: string | null;
+  authorId: string | null;
+  version: string;
+  releaseDate: string;
+  tags: string[];
+};
+
+const NONE = "none";
+
+type Snapshot = { title: string; summary: string; contentMdx: string };
 
 type SaveState =
   | { kind: "saved"; at: string }
@@ -64,8 +72,6 @@ type SaveState =
   | { kind: "error"; message: string; field?: string };
 
 const AUTOSAVE_DELAY_MS = 800;
-
-const reasonLabels: Record<string, string> = { autosave: "Autosaved", publish: "Published", restore: "Restored" };
 
 function SaveIndicator({ state }: { state: SaveState }) {
   const content = (() => {
@@ -107,20 +113,33 @@ function SaveIndicator({ state }: { state: SaveState }) {
 
 export function UpdateEditor({
   workspaceSlug,
-  canEdit,
   siteUrl,
+  timezone,
+  requireReview,
+  permissions,
   update,
   published,
   revisions,
+  products,
+  categories,
+  tagSuggestions,
+  authors,
 }: {
   workspaceSlug: string;
-  canEdit: boolean;
   siteUrl: string;
+  timezone: string;
+  requireReview: boolean;
+  permissions: { edit: boolean; trash: boolean; untrash: boolean; duplicate: boolean; transitions: Transition[] };
   update: UpdateProps;
   published: Snapshot | null;
   revisions: Revision[];
+  products: Option[];
+  categories: (Option & { color: string })[];
+  tagSuggestions: string[];
+  authors: Option[];
 }) {
   const router = useRouter();
+  const canEdit = permissions.edit;
   const initialTree = useMemo(() => {
     const parsed = parseMdx(update.contentMdx);
     return parsed.ok ? parsed.tree : null;
@@ -137,13 +156,20 @@ export function UpdateEditor({
   const [saveState, setSaveState] = useState<SaveState>({ kind: "saved", at: update.updatedAt });
   const [lastSaved, setLastSaved] = useState<Snapshot>({ title: update.title, summary: update.summary, contentMdx: update.contentMdx });
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [confirm, setConfirm] = useState<"delete" | "unpublish" | null>(null);
-  const [publishing, setPublishing] = useState(false);
+  const [details, setDetails] = useState<Details>({
+    productId: update.productId,
+    categoryId: update.categoryId,
+    authorId: update.authorId,
+    version: update.version ?? "",
+    releaseDate: update.releaseDate ?? "",
+    tags: update.tags,
+  });
+  const selectedCategory = categories.find((category) => category.id === details.categoryId);
 
   const editorRef = useRef<Editor | null>(null);
   const mdxRef = useRef(update.contentMdx);
   // Autosave reads the latest field values from here, so a save never sends a stale closure.
-  const fieldsRef = useRef({ title, slug, summary });
+  const fieldsRef = useRef({ title, slug, summary, details });
   const versionRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
@@ -163,6 +189,12 @@ export function UpdateEditor({
       slug: fields.slug,
       summary: fields.summary,
       contentMdx: mdxRef.current,
+      productId: fields.details.productId,
+      categoryId: fields.details.categoryId,
+      authorId: fields.details.authorId,
+      version: fields.details.version.trim() || null,
+      releaseDate: fields.details.releaseDate || null,
+      tags: fields.details.tags,
     };
     setSaveState({ kind: "saving" });
     const run = (async () => {
@@ -244,6 +276,8 @@ export function UpdateEditor({
     [markDirty],
   );
 
+  const uploadContentImage = useCallback((file: File) => uploadImage(workspaceSlug, "content", file), [workspaceSlug]);
+
   const onEditorReady = useCallback((instance: Editor) => {
     editorRef.current = instance;
   }, []);
@@ -284,6 +318,15 @@ export function UpdateEditor({
     setLastSaved(snapshot);
   };
 
+  const setDetail = <K extends keyof Details>(key: K, value: Details[K]) => {
+    setDetails((current) => {
+      const next = { ...current, [key]: value };
+      fieldsRef.current.details = next;
+      return next;
+    });
+    markDirty();
+  };
+
   const isPublished = update.status === "published";
   const hasUnpublishedChanges =
     isPublished &&
@@ -292,24 +335,6 @@ export function UpdateEditor({
       lastSaved.summary !== published.summary ||
       lastSaved.contentMdx !== published.contentMdx ||
       saveState.kind !== "saved");
-
-  const publish = async () => {
-    setPublishing(true);
-    try {
-      await flush();
-      const result = await publishAction(workspaceSlug, update.id);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      const url = `${siteUrl}/${result.data.slug}`;
-      toast.success(isPublished ? "Changes published" : "Update published", {
-        action: { label: "View", onClick: () => window.open(url, "_blank", "noreferrer") },
-      });
-    } finally {
-      setPublishing(false);
-    }
-  };
 
   const liveUrl = `${siteUrl}/${update.slug}`;
   const slugError = saveState.kind === "error" && saveState.field === "slug" ? saveState.message : null;
@@ -321,19 +346,7 @@ export function UpdateEditor({
           <ArrowLeft aria-hidden /> <span className="hidden sm:inline">Updates</span>
           <span className="sr-only sm:hidden">Back to updates</span>
         </Link>
-        {isPublished ? (
-          hasUnpublishedChanges ? (
-            <Badge tone="warning" dot>
-              Unpublished changes
-            </Badge>
-          ) : (
-            <Badge tone="success" dot>
-              Published
-            </Badge>
-          )
-        ) : (
-          <Badge tone="neutral">Draft</Badge>
-        )}
+        <StatusBadge status={update.status} hasUnpublishedChanges={hasUnpublishedChanges} trashed={update.trashed} />
         {canEdit ? <SaveIndicator state={saveState} /> : null}
         <div className="ml-auto flex items-center gap-1">
           <a
@@ -357,48 +370,52 @@ export function UpdateEditor({
             <History aria-hidden /> <span className="hidden sm:inline">History</span>
             <span className="sr-only sm:hidden">History</span>
           </Button>
-          {canEdit ? (
-            <>
-              <Button
-                variant="primary"
-                size="sm"
-                loading={publishing}
-                disabled={(isPublished && !hasUnpublishedChanges) || saveState.kind === "invalid"}
-                onClick={publish}
-              >
-                {isPublished ? (hasUnpublishedChanges ? "Publish changes" : "Published") : "Publish"}
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon-sm" aria-label="More actions">
-                    <MoreHorizontal aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {isPublished ? (
-                    <>
-                      <DropdownMenuItem icon={<ExternalLink aria-hidden />} onSelect={() => window.open(liveUrl, "_blank", "noreferrer")}>
-                        View live
-                      </DropdownMenuItem>
-                      <DropdownMenuItem icon={<Undo2 aria-hidden />} onSelect={() => setConfirm("unpublish")}>
-                        Unpublish
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
-                  <DropdownMenuItem tone="danger" icon={<Trash2 aria-hidden />} onSelect={() => setConfirm("delete")}>
-                    Delete update
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          ) : null}
+          <WorkflowActions
+            workspaceSlug={workspaceSlug}
+            updateId={update.id}
+            status={update.status}
+            trashed={update.trashed}
+            transitions={permissions.transitions}
+            canTrash={permissions.trash}
+            canUntrash={permissions.untrash}
+            canDuplicate={permissions.duplicate}
+            hasUnpublishedChanges={hasUnpublishedChanges}
+            blocked={saveState.kind === "invalid" || issues.length > 0}
+            scheduledFor={update.scheduledFor}
+            timezone={timezone}
+            liveUrl={liveUrl}
+            beforeAction={canEdit ? flush : async () => {}}
+          />
         </div>
       </div>
 
       {saveState.kind === "error" && !saveState.field ? (
         <div role="alert" className="border-b bg-danger-subtle px-4 py-2 text-sm text-danger-subtle-fg">
           {saveState.message}
+        </div>
+      ) : null}
+      {update.trashed ? (
+        <p className="border-b bg-danger-subtle px-4 py-2 text-sm text-danger-subtle-fg">
+          This update is in the trash. Restore it to edit it again; otherwise it is deleted 30 days after it was trashed.
+        </p>
+      ) : update.status === "archived" ? (
+        <p className="border-b bg-subtle px-4 py-2 text-sm text-fg-muted">This update is archived. Restore it to a draft to edit it.</p>
+      ) : update.status === "scheduled" && update.scheduledFor ? (
+        <p className="border-b bg-warning-subtle px-4 py-2 text-sm text-warning-subtle-fg">
+          Goes live {formatInZone(update.scheduledFor, timezone)}. Edits until then are included.
+        </p>
+      ) : update.status === "in_review" ? (
+        <p className="border-b bg-accent-subtle px-4 py-2 text-sm text-accent-subtle-fg">
+          {permissions.transitions.includes("publish") ? "Waiting for your review." : "Submitted for review. An admin will publish or send it back."}
+        </p>
+      ) : null}
+      {update.reviewNote && update.status === "draft" ? (
+        <div role="note" className="flex gap-2 border-b bg-warning-subtle px-4 py-2.5 text-sm text-warning-subtle-fg">
+          <MessageSquareWarning className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <div className="flex flex-col gap-0.5">
+            <p className="font-medium">Changes requested</p>
+            <p className="whitespace-pre-wrap">{update.reviewNote}</p>
+          </div>
         </div>
       ) : null}
 
@@ -450,6 +467,7 @@ export function UpdateEditor({
                 editable={canEdit}
                 onChange={onVisualChange}
                 onReady={onEditorReady}
+                uploadImage={uploadContentImage}
               />
             </div>
             {mode === "source" ? <SourceEditor value={source} onChange={onSourceChange} issues={issues} readOnly={!canEdit} /> : null}
@@ -469,8 +487,91 @@ export function UpdateEditor({
           </div>
         </div>
 
-        <aside className="flex flex-col gap-5 rounded-lg border bg-surface p-4 lg:sticky lg:top-16 lg:w-72 lg:shrink-0">
+        <aside className="flex flex-col gap-5 rounded-lg border bg-surface p-4 lg:sticky lg:top-16 lg:w-80 lg:shrink-0">
           <h2 className="text-sm font-semibold">Details</h2>
+          <Field>
+            <Label htmlFor="update-product">Product</Label>
+            <Select value={details.productId} onValueChange={(value) => setDetail("productId", value)} disabled={!canEdit}>
+              <SelectTrigger id="update-product">
+                <SelectValue>{products.find((product) => product.id === details.productId)?.name}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {products.map((product) => (
+                  <SelectItem key={product.id} value={product.id}>
+                    {product.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field>
+            <Label htmlFor="update-category">Category</Label>
+            <Select value={details.categoryId ?? NONE} onValueChange={(value) => setDetail("categoryId", value === NONE ? null : value)} disabled={!canEdit}>
+              <SelectTrigger id="update-category">
+                <SelectValue>{selectedCategory ? <CategoryLabel name={selectedCategory.name} color={selectedCategory.color} /> : "No category"}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>No category</SelectItem>
+                {categories.map((category) => (
+                  <SelectItem key={category.id} value={category.id}>
+                    <CategoryLabel name={category.name} color={category.color} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field>
+            <Label htmlFor="update-tags">Tags</Label>
+            <TagInput
+              id="update-tags"
+              value={details.tags}
+              onChange={(tags) => setDetail("tags", tags)}
+              suggestions={tagSuggestions}
+              disabled={!canEdit}
+              describedBy="update-tags-hint"
+            />
+            <FieldHint id="update-tags-hint">Press Enter or comma to add. Up to 20.</FieldHint>
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field>
+              <Label htmlFor="update-version">Version</Label>
+              <Input
+                id="update-version"
+                value={details.version}
+                maxLength={40}
+                readOnly={!canEdit}
+                placeholder="2.4.0"
+                className="font-mono text-sm"
+                onChange={(event) => setDetail("version", event.target.value)}
+              />
+            </Field>
+            <Field>
+              <Label htmlFor="update-release-date">Release date</Label>
+              <Input
+                id="update-release-date"
+                type="date"
+                value={details.releaseDate}
+                readOnly={!canEdit}
+                onChange={(event) => setDetail("releaseDate", event.target.value)}
+              />
+            </Field>
+          </div>
+          <Field>
+            <Label htmlFor="update-author">Author</Label>
+            <Select value={details.authorId ?? NONE} onValueChange={(value) => setDetail("authorId", value === NONE ? null : value)} disabled={!canEdit}>
+              <SelectTrigger id="update-author">
+                <SelectValue>{authors.find((author) => author.id === details.authorId)?.name ?? "No author"}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>No author</SelectItem>
+                {authors.map((author) => (
+                  <SelectItem key={author.id} value={author.id}>
+                    {author.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
           <Field>
             <Label htmlFor="update-slug">Address</Label>
             <Input
@@ -520,100 +621,30 @@ export function UpdateEditor({
           </Field>
           <dl className="flex flex-col gap-3 border-t pt-4 text-sm">
             <div className="flex justify-between gap-3">
-              <dt className="text-fg-muted">Product</dt>
-              <dd className="truncate">{update.productName}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-fg-muted">Published</dt>
+              <dt className="text-fg-muted">First published</dt>
               <dd className="tabular-nums">{update.publishedAt ? formatDate(update.publishedAt) : "Not yet"}</dd>
             </div>
+            {requireReview ? (
+              <div className="flex justify-between gap-3">
+                <dt className="text-fg-muted">Review</dt>
+                <dd>Required before publishing</dd>
+              </div>
+            ) : null}
           </dl>
         </aside>
       </div>
 
-      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader
-            title="History"
-            description="A snapshot is kept every ten minutes while you edit, and on every publish. Restoring replaces the current draft."
-          />
-          {revisions.length === 0 ? (
-            <p className="text-sm text-fg-muted">No snapshots yet. The first one appears after your first edit.</p>
-          ) : (
-            <ol className="-mx-2 flex max-h-96 flex-col overflow-y-auto">
-              {revisions.map((revision) => (
-                <li key={revision.id} className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-subtle">
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-sm font-medium">{revision.title}</span>
-                    <span className="text-xs text-fg-subtle">
-                      {reasonLabels[revision.reason] ?? revision.reason} · {formatRelative(revision.createdAt)}
-                      {revision.authorName ? ` · ${revision.authorName}` : null}
-                    </span>
-                  </div>
-                  {canEdit ? (
-                    <ConfirmDialog
-                      trigger={
-                        <Button size="sm" variant="secondary">
-                          Restore
-                        </Button>
-                      }
-                      title="Restore this version?"
-                      description="The draft is replaced with this snapshot. The current draft stays in history, so you can come back to it."
-                      confirmLabel="Restore version"
-                      confirmVariant="primary"
-                      onConfirm={async () => {
-                        await flush();
-                        const result = await restoreRevisionAction(workspaceSlug, update.id, revision.id);
-                        if (!result.ok) {
-                          toast.error(result.error);
-                          return;
-                        }
-                        applySnapshot(result.data);
-                        setSaveState({ kind: "saved", at: new Date().toISOString() });
-                        setHistoryOpen(false);
-                        toast.success("Version restored");
-                      }}
-                    />
-                  ) : null}
-                </li>
-              ))}
-            </ol>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <ConfirmDialog
-        open={confirm === "unpublish"}
-        onOpenChange={(open) => setConfirm(open ? "unpublish" : null)}
-        title="Unpublish this update?"
-        description="It leaves the public changelog and returns to drafts. You can publish it again later."
-        confirmLabel="Unpublish"
-        onConfirm={async () => {
-          const result = await unpublishAction(workspaceSlug, update.id);
-          if (result.ok) toast.success("Update unpublished");
-          else toast.error(result.error);
-        }}
-      />
-      <ConfirmDialog
-        open={confirm === "delete"}
-        onOpenChange={(open) => setConfirm(open ? "delete" : null)}
-        title="Delete this update?"
-        description={
-          isPublished
-            ? "It leaves the public changelog immediately. The update and its history are deleted and cannot be restored."
-            : "The draft and its history are deleted and cannot be restored."
-        }
-        confirmLabel="Delete update"
-        onConfirm={async () => {
-          if (timerRef.current) clearTimeout(timerRef.current);
-          const result = await deleteUpdateAction(workspaceSlug, update.id);
-          if (!result.ok) {
-            toast.error(result.error);
-            return;
-          }
+      <HistoryDialog
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        revisions={revisions}
+        workspaceSlug={workspaceSlug}
+        updateId={update.id}
+        canRestore={canEdit}
+        beforeRestore={flush}
+        onRestored={(snapshot) => {
+          applySnapshot(snapshot);
           setSaveState({ kind: "saved", at: new Date().toISOString() });
-          toast.success("Update deleted");
-          router.push(`/app/${workspaceSlug}/updates`);
         }}
       />
     </div>

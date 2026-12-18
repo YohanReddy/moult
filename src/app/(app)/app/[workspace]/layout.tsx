@@ -1,9 +1,10 @@
 import { AppShell } from "@/components/app-shell/app-shell";
-import { atLeast } from "@/lib/roles";
+import { can } from "@/lib/permissions";
 import { requireWorkspace } from "@/server/auth/session";
 import { siteHost, siteUrl } from "@/server/site-url";
 import { listWorkspaces } from "@/server/services/workspaces";
-import { newUpdateAction, signOutAction } from "../actions";
+import { signOutAction } from "../actions";
+import { newUpdateAction } from "../update-actions";
 
 export default async function WorkspaceLayout({
   children,
@@ -13,6 +14,7 @@ export default async function WorkspaceLayout({
   const { user, access } = await requireWorkspace(slug, `/app/${slug}/updates`);
   const workspaces = await listWorkspaces(user.id);
   const base = `/app/${access.slug}`;
+  const review = { requireReview: access.requireReview };
   return (
     <AppShell
       workspace={access}
@@ -20,11 +22,16 @@ export default async function WorkspaceLayout({
       user={user}
       nav={[
         { key: "updates", label: "Updates", href: `${base}/updates` },
+        { key: "products", label: "Products", href: `${base}/products` },
+        { key: "categories", label: "Categories", href: `${base}/categories` },
+        { key: "tags", label: "Tags", href: `${base}/tags` },
+        { key: "collections", label: "Collections", href: `${base}/collections` },
+        ...(can(access.role, "audit.read", review) ? [{ key: "audit" as const, label: "Audit log", href: `${base}/audit` }] : []),
         { key: "settings", label: "Settings", href: `${base}/settings` },
       ]}
       site={{ label: siteHost(access.slug), href: siteUrl(access.slug) }}
       newUpdate={
-        atLeast(access.role, "editor")
+        can(access.role, "update.create", review)
           ? newUpdateAction.bind(null, access.slug)
           : undefined
       }

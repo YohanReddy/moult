@@ -7,11 +7,16 @@ import {
   ExternalLink,
   FilePlus2,
   LayoutList,
+  Library,
   LogOut,
   Menu,
+  Package,
   Plus,
+  ScrollText,
   Search,
   Settings,
+  Shapes,
+  Tags,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -37,7 +42,15 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/cn";
 
-const icons = { updates: LayoutList, settings: Settings } as const;
+const icons = {
+  updates: LayoutList,
+  products: Package,
+  categories: Shapes,
+  tags: Tags,
+  collections: Library,
+  audit: ScrollText,
+  settings: Settings,
+} as const;
 
 export type ShellNavItem = { key: keyof typeof icons; label: string; href: string };
 

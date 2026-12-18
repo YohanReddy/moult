@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Switch } from "@/components/ui/checkbox";
 import { Card } from "@/components/ui/feedback";
 import { Field, FieldError, FieldHint, Input, Label } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -45,22 +46,31 @@ export function GeneralSettings({
   workspace,
   sitesDomain,
   canEdit,
+  timezones,
 }: {
-  workspace: { name: string; slug: string };
+  workspace: { name: string; slug: string; timezone: string; requireReview: boolean };
   sitesDomain: string;
   canEdit: boolean;
+  timezones: string[];
 }) {
   const router = useRouter();
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [slug, setSlug] = useState(workspace.slug);
+  const [timezone, setTimezone] = useState(workspace.timezone);
+  const [requireReview, setRequireReview] = useState(workspace.requireReview);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setPending(true);
     setError(null);
-    const result = await updateSettingsAction(workspace.slug, { name: String(form.get("name")), slug: String(form.get("slug")) });
+    const result = await updateSettingsAction(workspace.slug, {
+      name: String(form.get("name")),
+      slug: String(form.get("slug")),
+      timezone,
+      requireReview,
+    });
     setPending(false);
     if (!result.ok) {
       setError({ message: result.error, field: result.field });
@@ -107,6 +117,41 @@ export function GeneralSettings({
               </FieldHint>
             )}
           </Field>
+          <Field>
+            <Label htmlFor="workspace-timezone">Time zone</Label>
+            <Select value={timezone} onValueChange={setTimezone} disabled={!canEdit}>
+              <SelectTrigger id="workspace-timezone" aria-describedby="workspace-timezone-hint">
+                <SelectValue>{timezone.replaceAll("_", " ")}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {timezones.map((zone) => (
+                  <SelectItem key={zone} value={zone}>
+                    {zone.replaceAll("_", " ")}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {error?.field === "timezone" ? (
+              <FieldError id="workspace-timezone-hint">{error.message}</FieldError>
+            ) : (
+              <FieldHint id="workspace-timezone-hint">Scheduled updates use this time zone.</FieldHint>
+            )}
+          </Field>
+          <div className="flex items-start justify-between gap-4 border-t pt-5">
+            <div className="flex flex-col gap-0.5">
+              <Label htmlFor="workspace-review">Require review before publishing</Label>
+              <p id="workspace-review-hint" className="text-sm text-fg-muted">
+                Editors submit updates for review. Only admins and the owner publish, schedule, or change what is live.
+              </p>
+            </div>
+            <Switch
+              id="workspace-review"
+              checked={requireReview}
+              onCheckedChange={setRequireReview}
+              disabled={!canEdit}
+              aria-describedby="workspace-review-hint"
+            />
+          </div>
           {error && !error.field ? <FieldError role="alert">{error.message}</FieldError> : null}
           {canEdit ? (
             <div className="flex justify-end">
@@ -163,7 +208,7 @@ function InviteForm({ workspaceSlug, roles }: { workspaceSlug: string; roles: Ro
         <Input id="invite-email" name="email" type="email" required placeholder="name@company.com" className="sm:flex-1" aria-invalid={error ? true : undefined} />
         <Select value={role} onValueChange={(value) => setRole(value as Role)}>
           <SelectTrigger className="sm:w-32" aria-label="Role">
-            <SelectValue />
+            <SelectValue>{roleLabels[role]}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             {roles.map((value) => (
@@ -221,7 +266,7 @@ function MemberRow({
             onValueChange={(value) => void report(changeRoleAction(workspaceSlug, member.userId, value as Role), "Role updated")}
           >
             <SelectTrigger className="w-28" aria-label={`Role for ${member.name}`}>
-              <SelectValue />
+              <SelectValue>{roleLabels[member.role]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               {roles.map((value) => (

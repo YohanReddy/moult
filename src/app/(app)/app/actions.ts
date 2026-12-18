@@ -9,15 +9,6 @@ import { actionContext, getSessionUser } from "@/server/auth/session";
 import { siteTag, tenantTag } from "@/server/cache-tags";
 import { toResult, type ActionResult } from "@/server/errors";
 import {
-  createDraft,
-  deleteUpdate,
-  publishUpdate,
-  restoreRevision,
-  saveDraft,
-  unpublishUpdate,
-  type SaveDraftResult,
-} from "@/server/services/updates";
-import {
   acceptInvitation,
   changeMemberRole,
   checkWorkspaceSlug,
@@ -64,7 +55,10 @@ export async function checkSlugAction(slug: string) {
   return checkWorkspaceSlug(slug.trim().toLowerCase());
 }
 
-export async function updateSettingsAction(workspaceSlug: string, input: { name: string; slug: string }) {
+export async function updateSettingsAction(
+  workspaceSlug: string,
+  input: { name: string; slug: string; timezone: string; requireReview: boolean },
+) {
   return toResult(async () => {
     const { user, access } = await actionContext(workspaceSlug);
     const { after: updated } = await updateWorkspaceSettings(user.id, access.id, input);
@@ -119,60 +113,3 @@ export async function acceptInvitationAction(token: string): Promise<ActionResul
   if (!result.ok) return result;
   redirect(`/app/${result.data}/updates`);
 }
-
-/* ------------------------------------------------------------------ Updates */
-
-export async function newUpdateAction(workspaceSlug: string) {
-  const { user, access } = await actionContext(workspaceSlug);
-  const draft = await createDraft(user.id, access.id);
-  redirect(`/app/${access.slug}/updates/${draft.id}`);
-}
-
-export async function saveDraftAction(
-  workspaceSlug: string,
-  updateId: string,
-  input: { title: string; slug: string; summary: string; contentMdx: string },
-): Promise<ActionResult<SaveDraftResult>> {
-  return toResult(async () => {
-    const { user, access } = await actionContext(workspaceSlug);
-    return saveDraft(user.id, access.id, updateId, input);
-  });
-}
-
-export async function publishAction(workspaceSlug: string, updateId: string) {
-  return toResult(async () => {
-    const { user, access } = await actionContext(workspaceSlug);
-    const published = await publishUpdate(user.id, access.id, updateId);
-    invalidateSite(access.id);
-    refresh();
-    return published;
-  });
-}
-
-export async function unpublishAction(workspaceSlug: string, updateId: string) {
-  return toResult(async () => {
-    const { user, access } = await actionContext(workspaceSlug);
-    await unpublishUpdate(user.id, access.id, updateId);
-    invalidateSite(access.id);
-    refresh();
-  });
-}
-
-export async function deleteUpdateAction(workspaceSlug: string, updateId: string) {
-  return toResult(async () => {
-    const { user, access } = await actionContext(workspaceSlug);
-    const removed = await deleteUpdate(user.id, access.id, updateId);
-    if (removed.status === "published") invalidateSite(access.id);
-    refresh();
-  });
-}
-
-export async function restoreRevisionAction(workspaceSlug: string, updateId: string, revisionId: string) {
-  return toResult(async () => {
-    const { user, access } = await actionContext(workspaceSlug);
-    const values = await restoreRevision(user.id, access.id, updateId, revisionId);
-    refresh();
-    return values;
-  });
-}
-

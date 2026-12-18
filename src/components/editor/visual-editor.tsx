@@ -73,6 +73,7 @@ function UrlDialog({
   initial,
   onSubmit,
   onRemove,
+  uploadImage,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -80,8 +81,11 @@ function UrlDialog({
   initial: { url: string; alt?: string };
   onSubmit: (value: { url: string; alt: string }) => void;
   onRemove?: () => void;
+  uploadImage?: ImageUploader;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [url, setUrl] = useState(initial.url);
+  const [uploading, setUploading] = useState(false);
   const handle = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -109,11 +113,33 @@ function UrlDialog({
       <DialogContent>
         <DialogHeader
           title={kind === "link" ? "Link" : "Insert image"}
-          description={
-            kind === "image" ? "Image uploads arrive in a later release. Link an image hosted elsewhere for now." : undefined
-          }
+          description={kind === "image" && uploadImage ? "Upload a PNG, JPEG, GIF or WebP image, or link one hosted elsewhere." : undefined}
         />
         <form className="flex flex-col gap-4" onSubmit={handle}>
+          {kind === "image" && uploadImage ? (
+            <Field>
+              <Label htmlFor="editor-upload">Upload</Label>
+              <Input
+                id="editor-upload"
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                disabled={uploading}
+                aria-describedby="editor-upload-hint"
+                className="h-auto py-1.5 file:mr-3 file:rounded-sm file:border-0 file:bg-muted file:px-2 file:py-1 file:text-sm file:font-medium"
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  setUploading(true);
+                  setError(null);
+                  const result = await uploadImage(file);
+                  setUploading(false);
+                  if ("error" in result) setError(result.error);
+                  else setUrl(result.url);
+                }}
+              />
+              <FieldHint id="editor-upload-hint">{uploading ? "Uploading and checking the image…" : "Up to 5 MB and 6000 pixels on each side."}</FieldHint>
+            </Field>
+          ) : null}
           <Field>
             <Label htmlFor="editor-url">{kind === "link" ? "Address" : "Image address"}</Label>
             <Input
@@ -121,7 +147,8 @@ function UrlDialog({
               name="url"
               type="text"
               inputMode="url"
-              defaultValue={initial.url}
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
               autoFocus
               aria-invalid={error ? true : undefined}
             />
@@ -150,7 +177,7 @@ function UrlDialog({
             <Button variant="secondary" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary">
+            <Button type="submit" variant="primary" disabled={uploading}>
               {kind === "link" ? "Apply" : "Insert"}
             </Button>
           </DialogFooter>
@@ -160,7 +187,9 @@ function UrlDialog({
   );
 }
 
-function Toolbar({ editor }: { editor: Editor }) {
+export type ImageUploader = (file: File) => Promise<{ url: string } | { error: string }>;
+
+function Toolbar({ editor, uploadImage }: { editor: Editor; uploadImage?: ImageUploader }) {
   const [dialog, setDialog] = useState<"link" | "image" | null>(null);
   const state = useEditorState({
     editor,
@@ -299,6 +328,7 @@ function Toolbar({ editor }: { editor: Editor }) {
           onOpenChange={(open) => setDialog(open ? "image" : null)}
           kind="image"
           initial={{ url: "", alt: "" }}
+          uploadImage={uploadImage}
           onSubmit={({ url, alt }) => chain().setImage({ src: url, alt }).run()}
         />
       </div>
@@ -312,12 +342,14 @@ export const VisualEditor = memo(function VisualEditor({
   editable = true,
   onChange,
   onReady,
+  uploadImage,
   className,
 }: {
   initialContent: JSONContent;
   editable?: boolean;
   onChange: (doc: JSONContent) => void;
   onReady?: (editor: Editor) => void;
+  uploadImage?: ImageUploader;
   className?: string;
 }) {
   const editor = useEditor({
@@ -353,7 +385,7 @@ export const VisualEditor = memo(function VisualEditor({
 
   return (
     <div className={className}>
-      {editable ? <Toolbar editor={editor} /> : null}
+      {editable ? <Toolbar editor={editor} uploadImage={uploadImage} /> : null}
       <EditorContent editor={editor} />
     </div>
   );

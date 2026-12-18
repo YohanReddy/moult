@@ -7,6 +7,12 @@ import { GeneralSettings, MembersSettings } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
+/** Every IANA zone the runtime knows, with UTC first. Always includes the current setting. */
+function timezones(current: string) {
+  const zones = new Set(["UTC", ...Intl.supportedValuesOf("timeZone"), current]);
+  return [...zones];
+}
+
 export default async function SettingsPage({ params }: PageProps<"/app/[workspace]/settings">) {
   const { workspace: slug } = await params;
   const { user, access } = await requireWorkspace(slug, `/app/${slug}/settings`);
@@ -19,7 +25,12 @@ export default async function SettingsPage({ params }: PageProps<"/app/[workspac
         <h1 className="text-lg font-semibold tracking-tight">Settings</h1>
         <p className="text-sm text-fg-muted">Workspace details and the people who work in it.</p>
       </div>
-      <GeneralSettings workspace={{ name: access.name, slug: access.slug }} sitesDomain={env.SITES_DOMAIN} canEdit={isAdmin} />
+      <GeneralSettings
+        workspace={{ name: access.name, slug: access.slug, timezone: access.timezone, requireReview: access.requireReview }}
+        sitesDomain={env.SITES_DOMAIN}
+        canEdit={isAdmin}
+        timezones={timezones(access.timezone)}
+      />
       <MembersSettings
         workspaceSlug={access.slug}
         currentUserId={user.id}
