@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds and serves a production bundle on port 3100, then runs Lighthouse CI against the
 # seeded public changelog. Production refuses the dev email outbox, so this run selects
-# Resend with a key that is never used: public pages send no email.
+# Resend with a key that is never used: public pages send no email. Production also requires
+# Inngest keys; public pages send no job events, so placeholders that are never used serve.
 set -euo pipefail
 export PORT=3100
 export APP_URL="http://localhost:${PORT}"
@@ -9,5 +10,7 @@ export BETTER_AUTH_URL="http://localhost:${PORT}"
 export SITES_DOMAIN="localhost:${PORT}"
 export EMAIL_TRANSPORT=resend
 export RESEND_API_KEY=unused-public-pages-send-no-email
+export INNGEST_EVENT_KEY=unused-public-pages-send-no-events
+export INNGEST_SIGNING_KEY=signkey-prod-unused-public-pages-send-no-events
 pnpm build
 pnpm exec lhci autorun "$@"
