@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { env } from "@/lib/env";
+import { can, type Action } from "@/lib/permissions";
 import { assignableRoles, atLeast, ROLES, type Role } from "@/lib/roles";
 import { slugify, workspaceSlugProblem } from "@/lib/slug";
 import { AppError } from "@/server/errors";
@@ -9,6 +10,7 @@ import { sendEmail } from "@/server/email";
 import {
   acceptInvitationRow,
   deleteMember,
+  findAccessContext,
   findInvitationByTokenHash,
   findMemberRole,
   findMembership,
@@ -25,7 +27,7 @@ import {
   workspaceSlugTaken,
 } from "@/server/db/queries/workspaces";
 
-export type WorkspaceAccess = { id: string; name: string; slug: string; role: Role };
+export type WorkspaceAccess = { id: string; name: string; slug: string; role: Role; requireReview: boolean; timezone: string };
 
 /** Membership check used by every workspace-scoped service. Never trusts a role passed by the caller. */
 export async function authorize(userId: string, workspaceId: string, minimum: Role): Promise<Role> {
@@ -33,6 +35,31 @@ export async function authorize(userId: string, workspaceId: string, minimum: Ro
   if (!role) throw new AppError("not_found", "Workspace not found.");
   if (!atLeast(role, minimum)) throw new AppError("forbidden", "Your role does not allow this.");
   return role;
+}
+
+export type AccessContext = { role: Role; requireReview: boolean; timezone: string };
+
+/** Loads the caller's role and the workspace's review setting. Not a member: not found. */
+export async function loadAccess(userId: string, workspaceId: string): Promise<AccessContext> {
+  const access = await findAccessContext(workspaceId, userId);
+  if (!access) throw new AppError("not_found", "Workspace not found.");
+  return access;
+}
+
+/** Permission check for one action (src/lib/permissions.ts). Throws a message the user can act on. */
+export async function authorizeAction(userId: string, workspaceId: string, action: Action, opts: { live?: boolean } = {}) {
+  const access = await loadAccess(userId, workspaceId);
+  assertCan(access, action, opts);
+  return access;
+}
+
+export function assertCan(access: AccessContext, action: Action, opts: { live?: boolean } = {}) {
+  if (can(access.role, action, { requireReview: access.requireReview, live: opts.live })) return;
+  const blockedByReview = access.requireReview && can(access.role, action, { requireReview: false, live: opts.live });
+  throw new AppError(
+    "forbidden",
+    blockedByReview ? "This workspace requires review. Submit the update, and an admin will publish it." : "Your role does not allow this.",
+  );
 }
 
 export async function getWorkspaceAccess(userId: string, slug: string): Promise<WorkspaceAccess | null> {
@@ -89,10 +116,24 @@ export async function checkWorkspaceSlug(slug: string): Promise<string | null> {
   return (await workspaceSlugTaken(slug)) ? "That address is taken." : null;
 }
 
-const settingsSchema = z.object({ name: z.string().trim().min(1, "Add a name.").max(60), slug: slugField });
+const timezoneField = z.string().refine((zone) => {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}, "Pick a time zone from the list.");
+
+const settingsSchema = z.object({
+  name: z.string().trim().min(1, "Add a name.").max(60),
+  slug: slugField,
+  timezone: timezoneField,
+  requireReview: z.boolean(),
+});
 
 export async function updateWorkspaceSettings(userId: string, workspaceId: string, input: z.input<typeof settingsSchema>) {
-  await authorize(userId, workspaceId, "admin");
+  await authorizeAction(userId, workspaceId, "settings.manage");
   const parsed = settingsSchema.safeParse(input);
   if (!parsed.success) throw firstIssue(parsed.error);
   try {

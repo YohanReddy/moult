@@ -9,15 +9,15 @@ import { AppError } from "./errors";
 import { checkSitePage } from "./services/site-routing";
 import {
   createDraft,
-  deleteUpdate,
   getUpdate,
   listRevisions,
   listUpdates,
-  publishUpdate,
   restoreRevision,
   saveDraft,
-  unpublishUpdate,
+  transitionUpdate,
+  trashUpdate,
 } from "./services/updates";
+import { listProducts } from "./services/taxonomy";
 import {
   acceptInvitation,
   changeMemberRole,
@@ -37,12 +37,27 @@ let wsB: Workspace;
 let draftA: string;
 let draftB: string;
 let publishedB: string;
+let productA: string;
+let productB: string;
 
 async function expectCode(promise: Promise<unknown>, code: AppError["code"]) {
   await expect(promise).rejects.toSatisfy((error: unknown) => error instanceof AppError && error.code === code);
 }
 
-const draft = (title: string) => ({ title, slug: title.toLowerCase().replace(/\s+/g, "-"), summary: "", contentMdx: `Body of ${title}.` });
+const draft = (title: string, productId = productB) => ({
+  title,
+  slug: title.toLowerCase().replace(/\s+/g, "-"),
+  summary: "",
+  contentMdx: `Body of ${title}.`,
+  productId,
+  categoryId: null,
+  authorId: null,
+  version: null,
+  releaseDate: null,
+  tags: [],
+});
+
+const settings = (name: string, slug: string) => ({ name, slug, timezone: "UTC", requireReview: false });
 
 beforeAll(async () => {
   await resetDatabase();
@@ -53,14 +68,16 @@ beforeAll(async () => {
   draftA = (await createDraft(alice.id, wsA.id, { title: "Alpha draft" })).id;
   draftB = (await createDraft(bob.id, wsB.id, { title: "Beta draft" })).id;
   publishedB = (await createDraft(bob.id, wsB.id)).id;
+  [{ id: productA }] = await listProducts(alice.id, wsA.id);
+  [{ id: productB }] = await listProducts(bob.id, wsB.id);
   await saveDraft(bob.id, wsB.id, publishedB, draft("Beta launch"));
-  await publishUpdate(bob.id, wsB.id, publishedB);
+  await transitionUpdate(bob.id, wsB.id, publishedB, { transition: "publish" });
 });
 
 describe("cross-tenant isolation through services", () => {
   it("lists only the caller's workspace", async () => {
-    const rows = await listUpdates(alice.id, wsA.id);
-    expect(rows.map((row) => row.id)).toEqual([draftA]);
+    const { items } = await listUpdates(alice.id, wsA.id);
+    expect(items.map((row) => row.id)).toEqual([draftA]);
   });
 
   it("refuses every operation on another workspace", async () => {
@@ -68,22 +85,24 @@ describe("cross-tenant isolation through services", () => {
     await expectCode(getUpdate(alice.id, wsB.id, draftB), "not_found");
     await expectCode(createDraft(alice.id, wsB.id), "not_found");
     await expectCode(saveDraft(alice.id, wsB.id, draftB, draft("Hijack")), "not_found");
-    await expectCode(publishUpdate(alice.id, wsB.id, draftB), "not_found");
-    await expectCode(unpublishUpdate(alice.id, wsB.id, publishedB), "not_found");
-    await expectCode(deleteUpdate(alice.id, wsB.id, draftB), "not_found");
+    await expectCode(transitionUpdate(alice.id, wsB.id, draftB, { transition: "publish" }), "not_found");
+    await expectCode(transitionUpdate(alice.id, wsB.id, publishedB, { transition: "unpublish" }), "not_found");
+    await expectCode(trashUpdate(alice.id, wsB.id, draftB), "not_found");
     await expectCode(listRevisions(alice.id, wsB.id, publishedB), "not_found");
     await expectCode(getMembers(alice.id, wsB.id), "not_found");
     await expectCode(inviteMember(alice.id, wsB.id, { email: "x@example.test", role: "editor" }), "not_found");
-    await expectCode(updateWorkspaceSettings(alice.id, wsB.id, { name: "Owned", slug: "owned-by-alice" }), "not_found");
+    await expectCode(updateWorkspaceSettings(alice.id, wsB.id, settings("Owned", "owned-by-alice")), "not_found");
     await expectCode(changeMemberRole(alice.id, wsB.id, bob.id, "viewer"), "not_found");
     await expectCode(removeMember(alice.id, wsB.id, bob.id), "not_found");
   });
 
   it("cannot reach another workspace's update through its own workspace", async () => {
     expect(await getUpdate(alice.id, wsA.id, draftB)).toBeNull();
-    await expectCode(saveDraft(alice.id, wsA.id, draftB, draft("Hijack")), "not_found");
-    await expectCode(publishUpdate(alice.id, wsA.id, draftB), "not_found");
-    await expectCode(deleteUpdate(alice.id, wsA.id, draftB), "not_found");
+    await expectCode(saveDraft(alice.id, wsA.id, draftB, draft("Hijack", productA)), "not_found");
+    // Pointing one's own update at another workspace's product is refused too.
+    await expectCode(saveDraft(alice.id, wsA.id, draftA, draft("Hijack", productB)), "invalid");
+    await expectCode(transitionUpdate(alice.id, wsA.id, draftB, { transition: "publish" }), "not_found");
+    await expectCode(trashUpdate(alice.id, wsA.id, draftB), "not_found");
     const [revision] = await listRevisions(bob.id, wsB.id, publishedB);
     await expectCode(restoreRevision(alice.id, wsA.id, draftA, revision.id), "not_found");
     const untouched = await getUpdate(bob.id, wsB.id, draftB);
@@ -151,10 +170,10 @@ describe("public reads never leak drafts", () => {
   });
 
   it("removes unpublished updates from the site", async () => {
-    await unpublishUpdate(bob.id, wsB.id, publishedB);
+    await transitionUpdate(bob.id, wsB.id, publishedB, { transition: "unpublish" });
     expect(await selectPublishedUpdates(wsB.id)).toEqual([]);
     expect(await checkSitePage(wsB.slug, "/beta-launch")).toEqual({ found: false, siteName: "Beta" });
-    await publishUpdate(bob.id, wsB.id, publishedB);
+    await transitionUpdate(bob.id, wsB.id, publishedB, { transition: "publish" });
     expect((await selectPublishedUpdates(wsB.id)).length).toBe(1);
   });
 
@@ -183,17 +202,17 @@ describe("roles are enforced in services", () => {
   });
 
   it("viewers read but do not write", async () => {
-    await expect(listUpdates(carol.id, wsA.id)).resolves.toHaveLength(1);
+    expect((await listUpdates(carol.id, wsA.id)).items).toHaveLength(1);
     await expectCode(createDraft(carol.id, wsA.id), "forbidden");
     await expectCode(saveDraft(carol.id, wsA.id, draftA, draft("No")), "forbidden");
-    await expectCode(publishUpdate(carol.id, wsA.id, draftA), "forbidden");
+    await expectCode(transitionUpdate(carol.id, wsA.id, draftA, { transition: "publish" }), "forbidden");
   });
 
   it("editors write but do not manage members or settings", async () => {
     await expect(createDraft(dave.id, wsA.id)).resolves.toHaveProperty("id");
     await expectCode(inviteMember(dave.id, wsA.id, { email: "y@example.test", role: "viewer" }), "forbidden");
     await expectCode(changeMemberRole(dave.id, wsA.id, carol.id, "editor"), "forbidden");
-    await expectCode(updateWorkspaceSettings(dave.id, wsA.id, { name: "Renamed", slug: "renamed-alpha" }), "forbidden");
+    await expectCode(updateWorkspaceSettings(dave.id, wsA.id, settings("Renamed", "renamed-alpha")), "forbidden");
   });
 
   it("only the owner transfers ownership, and nobody edits their own role", async () => {
