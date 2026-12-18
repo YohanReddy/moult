@@ -56,3 +56,34 @@ Not added: `class-variance-authority` (variant maps are plain objects), any them
 
 ## D16. Token enforcement
 The Tailwind theme resets colors, fonts, type scale, radii, shadows and animations to `initial`, then defines only Moult tokens, so off-token utilities do not compile. ESLint `no-restricted-syntax` rejects hex literals and arbitrary Tailwind values in `src/` outside `src/lib/tokens`. Arbitrary variants (`data-[state=open]:`, `[&_svg]:`) and CSS variable shorthands for Radix-provided sizes (`w-(--radix-select-trigger-width)`) stay allowed.
+
+## D17. Host routing and the `/sites` route folder (Phase 1)
+`src/proxy.ts` sends the app host (`APP_URL`) straight through. `<slug>.<SITES_DOMAIN>` rewrites to `/sites/<slug>`, and any other host rewrites to `/sites/<hostname>` for custom domains (Phase 3). Slugs never contain dots and hostnames always do, so the two kinds of key never collide. `/sites/*` on the app host returns 404, so site routes are reachable only through a site host.
+Deviation from CLAUDE.md: the route folder is `sites/[tenantKey]`, not `_sites/[tenantKey]`. Underscore folders are private in the App Router, and the `%5F` escape breaks Next's route type generation. `typecheck` runs `next typegen` first so route types never drift.
+
+## D18. Auth configuration (Phase 1)
+Better Auth with email and password, verification required before sign-in, and the `nextCookies` plugin so Server Actions can set the session. GitHub and Google are on only when both their env values are set, and their buttons appear only then. Better Auth's built-in limiter (20 requests per minute per IP on auth routes) covers sign-in and sign-up for now. It keeps counts in process memory, so it is per instance. The shared Upstash limiter behind `src/server/ratelimit` arrives with the first public write endpoints (subscribe, API) in Phase 3 and will take over auth routes then (DEFERRED.md).
+
+## D19. Request-time 404s for public pages come from Proxy (Phase 1)
+With Cache Components a page's prerendered shell is sent with `200` before rendering reaches `notFound()`, and Proxy cannot change the status of a rewrite (Next docs: streaming guide, "Status codes"). So `proxy.ts` checks existence first, through `checkSitePage` in `src/server/services/site-routing.ts`: the tenant, and for `/<slug>` a published update with that slug. A miss gets a small self-contained 404 page from Proxy with `noindex` and a link back to the feed. `use cache` has no effect in Proxy, so the check is one or two indexed reads per public page view. Page content itself still comes from the `use cache` site services, tag-invalidated on publish. The pages also call `notFound()` themselves, which covers client-side navigation and is a second line of defense against draft leaks.
+Cost to revisit at scale: the per-request reads. Options then are an edge key-value copy of published slugs written on publish, or `generateStaticParams` for published slugs.
+
+## D20. Local Postgres (Phase 1)
+Postgres 17, either from `docker compose` (`pnpm dev:up`) or a local install (Homebrew on the reference machine). In both, the app connects as `moult`, a role with no SUPERUSER and no BYPASSRLS, because superusers silently skip row level security. `scripts/postgres-init.sql` creates that role and the `moult` and `moult_test` databases. `tenancy.test.ts` asserts the role cannot bypass RLS.
+
+## D21. Email transport in development (Phase 1)
+`EMAIL_TRANSPORT=outbox` writes each email as JSON to `.data/outbox/` (gitignored). Tests and Playwright read verification and invitation links from there. Env validation refuses the outbox when `NODE_ENV=production`, so a production build cannot silently drop mail. `pnpm lighthouse` builds for production with the Resend transport and an unused key, since public pages send no email. Mailpit is not needed until Phase 4 sends real templates.
+
+## D22. Content model and MDX module (Phase 1)
+- An update row is the working copy. Publishing writes a revision and points `published_revision_id` at it, and public routes read only that revision, so later edits stay private until "Publish changes". Autosave writes the working copy and snapshots a revision at most every 10 minutes. Publish and restore always snapshot.
+- The status enum already holds `draft`, `in_review`, `scheduled`, `published` and `archived`, but Phase 1 services only move between `draft` and `published`. Review, scheduling and archive have no UI yet (DEFERRED.md).
+- The MDX pipeline lives in `src/lib/mdx`, not `src/server/mdx`. The editor converts between MDX and the visual model in the browser, so parse, validate and stringify must be importable from client code. It is pure (no I/O), and the server re-validates on save and on render.
+- Allowlisted component set for Phase 1: `Callout` (`info`, `success`, `warning`, `danger`). Markdown: paragraphs, headings 2 to 4, emphasis, strong, inline code, links (http, https, mailto), images (http, https), lists, blockquotes, code blocks, thematic breaks. The canonical form is `remark-stringify` output; the round-trip corpus in `src/lib/mdx/fixtures` is the gate.
+
+## D23. Phase 1 dependencies
+- `drizzle-orm`, `drizzle-kit`, `postgres`: the decided ORM and its driver and migrations. `postgres` (postgres.js) because it supports transaction-local `set_config` cleanly, which RLS needs.
+- `better-auth`: decided auth. `zod`: decided validation. `server-only`: build-time guard that server modules never reach client bundles.
+- `unified`, `remark-parse`, `remark-mdx`, `remark-stringify`, `mdast-util-mdx-jsx` (types), `@types/mdast`: parse and stringify MDX without evaluating it.
+- `@tiptap/core`, `@tiptap/pm`, `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/extension-link`, `@tiptap/extension-image`: the decided visual editor. `@tiptap/extension-code` separately because inline code must exclude bold and italic, which MDX cannot express inside a code span, and StarterKit's copy cannot be reconfigured that way.
+- `monaco-editor`, `@monaco-editor/react`: the decided source editor. Monaco is bundled and served from our origin (`loader.config({ monaco })`), never from a CDN, so the dashboard works under a strict CSP.
+- Dev only: `vitest` (decided unit runner), `tsx` (runs the seed script with the `react-server` condition), `dotenv` (loads `.env` and `.env.test` for drizzle-kit and Vitest), `@lhci/cli` (the decided Lighthouse CI).

@@ -17,3 +17,14 @@ Anything listed here has no route, no nav item, no UI, and no marketing mention.
 | Locale routing and multi-language public sites | Translation produces text only in v1 | Update model has no locale assumptions to undo |
 | Blog on the marketing site | No content yet | Marketing route group |
 | Turnstile on forms | Honeypot and rate limits first, add if abuse appears | Ratelimit interface |
+| Image and file uploads (editor and logos) | Needs the storage service, MIME allowlist and size limits; Phase 1 images are by URL | `assets` table, `src/server/storage` slot, `Image` node in the editor |
+| More MDX components (Tabs, Video, Steps) and GFM tables | Each needs a renderer, a visual-editor node and round-trip fixtures; Callout proves the path | Allowlist and fixed component map in `src/lib/mdx` and `mdx-content.tsx` |
+| Update statuses in review, scheduled, archived | Needs review flow and the job runner (Phase 2) | Enum values exist in `update_status` |
+| Bulk actions on the updates list | Only publish and delete exist per row so far; bulk needs the review and archive states | Phase 0 bulk bar design |
+| Slug redirects after a published slug changes | Needs a redirects table and lookup in Proxy | Slug edit warns that shared links break |
+| Categories and multiple products in the UI | One default product per workspace covers the first slice | `categories` and `products` tables, product shown on site |
+| Generated Open Graph images | Needs the theme system to look right; text metadata (title, description, canonical) ships now | `generateMetadata` on feed and update pages |
+| Shared rate limiter (Upstash) on auth routes | First shared-limiter endpoints arrive in Phase 3; Better Auth's per-instance limiter covers auth now (D18) | `src/server/ratelimit` named in CLAUDE.md |
+| Themed 404 page for public sites | Proxy answers 404s with a self-contained page (D19); themes arrive in Phase 3 | `notFoundHtml` in `site-routing.ts` |
+| Account settings (name, password change, delete account) | Not needed to reach a live changelog | Better Auth endpoints exist |
+| Breadcrumbs in the app shell | The dashboard is two levels deep; a back link and the sidebar cover it. Revisit when nested routes appear | AppShell `nav` and `active` props |
