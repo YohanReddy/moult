@@ -87,3 +87,38 @@ Postgres 17, either from `docker compose` (`pnpm dev:up`) or a local install (Ho
 - `@tiptap/core`, `@tiptap/pm`, `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/extension-link`, `@tiptap/extension-image`: the decided visual editor. `@tiptap/extension-code` separately because inline code must exclude bold and italic, which MDX cannot express inside a code span, and StarterKit's copy cannot be reconfigured that way.
 - `monaco-editor`, `@monaco-editor/react`: the decided source editor. Monaco is bundled and served from our origin (`loader.config({ monaco })`), never from a CDN, so the dashboard works under a strict CSP.
 - Dev only: `vitest` (decided unit runner), `tsx` (runs the seed script with the `react-server` condition), `dotenv` (loads `.env` and `.env.test` for drizzle-kit and Vitest), `@lhci/cli` (the decided Lighthouse CI).
+
+## D24. Status workflow and permissions (Phase 2)
+- Transitions live in one table in `src/lib/workflow.ts` (`nextStatus`): submit, withdraw, request_changes, publish, publish_changes, schedule, unschedule, unpublish, archive, restore. Who may run them lives in `can()` in `src/lib/permissions.ts`. Both are pure and tested as tables: every transition from every status, and every action by every role with review on and off, for draft and for live updates (`src/lib/workflow.test.ts`).
+- `requireReview` off: editors do everything except admin-only actions (request changes, products, categories, settings, members, audit). On: editors submit and withdraw, but cannot publish, schedule, unschedule, unpublish, or archive or trash a live (published or scheduled) update. Only admins and the owner request changes, and a change request needs a note, shown to the author as a banner on the draft.
+- Services are the boundary: `transitionUpdate` is the one entry point for status changes and checks the table, the permission (with `live`), and the content (a real title and a non-empty body) before anything goes live. The UI calls the same `can()` only to hide controls.
+- Revisions snapshot title, summary and content. Product, category, tags, version, release date and author live on the update row, so saving them changes a published update immediately, without "Publish changes". See known limitations in `PROGRESS.md` and the entry in `DEFERRED.md`.
+
+## D25. Scheduling with Inngest (Phase 2)
+- Dependency: `inngest` (4.x), the decided job runner. Jobs live behind `src/server/jobs` (`client`, `events`, `dispatch`, `functions`) and are served from `/api/inngest`.
+- Scheduling sends `update/scheduled`; `publish-scheduled-update` sleeps until the time, then calls `publishScheduled`, which re-reads the row and publishes only if the update is still scheduled for exactly that time. A reschedule or cancel therefore makes older jobs no-ops, a second run finds it published, and a late run still publishes. Scheduled publishes are audited with no actor.
+- A catch-up cron (`publish-due-updates`, every 5 minutes) publishes anything due whose event was lost, and `purge-trash` (daily) hard-deletes updates trashed more than 30 days ago.
+- A failed event send is logged and not thrown: the schedule is saved and the cron catches it.
+- `POST /api/dev/scheduler { now }` runs the sweep with a given clock. It answers 404 in production. Playwright drives the review-to-schedule flow through it, so tests never wait on real time.
+- Production requires `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` (env validation fails otherwise). `pnpm lighthouse` sets unused placeholders, as it does for Resend, because public pages send no events.
+
+## D26. Uploads (Phase 2)
+- The storage interface (`src/server/storage`) has one driver so far: `local`, which writes under `.data/storage`. Uploads are presigned: the server issues an HMAC-signed, single-use, short-lived PUT URL for a `staging/` key with a size cap enforced while streaming.
+- `completeUpload` sniffs magic bytes (png, jpeg, gif, webp only; SVG refused), reads dimensions from the header, enforces size and dimension limits (content 5 MB and 6000 px, logos 1 MB and 2000 px, 36 megapixels at most), hashes the bytes and stores them under `<workspace>/<sha256>.<ext>`, an immutable, content-addressed key. The staging object is always deleted.
+- Objects are served by `/api/storage/o/...` with immutable caching, `nosniff` and a sandboxing CSP. Staging keys are never served.
+- The S3-compatible (R2) driver is deferred until there is a bucket to point at (DEFERRED.md). The interface is the seam.
+
+## D27. Search (Phase 2)
+Postgres full-text search, no new dependency: a stored generated `tsvector` over title (weight A), summary (B) and content (C) with the `english` configuration, a GIN index, and `websearch_to_tsquery` so people can type quotes and minus signs. Results rank by relevance when a query is present.
+
+## D28. Cross-workspace integrity (Phase 2)
+Tables that reference another tenant row use composite foreign keys on `(workspace_id, id)` (updates to their product and category, update tags to updates and tags, collection items to collections and updates). Product logos are checked in the service instead. With RLS this means a row can never point across workspaces even if a service forgets a check. Taxonomy counts in correlated subqueries name their outer table explicitly (`"categories"."id"`): Drizzle renders single-table selects with unqualified columns, which inside a subquery silently bind to the inner table.
+
+## D29. Palette for categories and products (Phase 2)
+Category and product colors are names from a fixed token palette (`src/lib/palette.ts`, CSS variables in `tokens.css`), stored as the name, never as hex. Each name has a light and dark value tested for contrast. The color picker is a radio group with arrow-key navigation.
+
+## D30. Time zones (Phase 2)
+Each workspace has an IANA time zone (default UTC), used for scheduling and audit times. Conversion uses `Intl` only (`src/lib/timezone.ts`), no date library: in a daylight-saving overlap the earlier instant wins, in a gap the time moves forward. The schedule dialog also shows the time in the viewer's own zone.
+
+## D31. Collections and Phase 2 scope cuts
+Collections are dashboard-only this phase, per the phase prompt: ordered with drag or keyboard, no public route. Public collection pages arrive with themes in Phase 3.
