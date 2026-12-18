@@ -20,6 +20,14 @@ const schema = z
     EMAIL_TRANSPORT: z.enum(["resend", "outbox"]),
     EMAIL_FROM: z.string().min(3),
     RESEND_API_KEY: optional,
+    // Inngest runs scheduled publishing and trash purges. In development, `pnpm jobs:dev` starts its
+    // dev server and the SDK finds it without keys. Production needs both keys.
+    INNGEST_EVENT_KEY: optional,
+    INNGEST_SIGNING_KEY: optional,
+    // Uploads. "local" writes under .data/storage for development and tests.
+    STORAGE_DRIVER: z.enum(["local"]).default("local"),
+    // Signs upload and download URLs for the local driver.
+    STORAGE_SIGNING_SECRET: z.string().min(32, "STORAGE_SIGNING_SECRET must be at least 32 characters"),
     GITHUB_CLIENT_ID: optional,
     GITHUB_CLIENT_SECRET: optional,
     GOOGLE_CLIENT_ID: optional,
@@ -28,6 +36,9 @@ const schema = z
   .superRefine((env, ctx) => {
     if (env.EMAIL_TRANSPORT === "resend" && !env.RESEND_API_KEY) {
       ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY"], message: "Required when EMAIL_TRANSPORT=resend" });
+    }
+    if (env.NODE_ENV === "production" && (!env.INNGEST_EVENT_KEY || !env.INNGEST_SIGNING_KEY)) {
+      ctx.addIssue({ code: "custom", path: ["INNGEST_SIGNING_KEY"], message: "INNGEST_EVENT_KEY and INNGEST_SIGNING_KEY are required in production" });
     }
     if (env.EMAIL_TRANSPORT === "outbox" && env.NODE_ENV === "production") {
       ctx.addIssue({ code: "custom", path: ["EMAIL_TRANSPORT"], message: "The outbox transport is for development and tests only" });
