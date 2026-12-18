@@ -2,7 +2,8 @@ import "server-only";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Role } from "@/lib/roles";
 import { db, type Transaction } from "../client";
-import { auditLogs, invitations, products, themes, users, workspaceMembers, workspaces } from "../schema";
+import { DEFAULT_CATEGORIES } from "@/lib/palette";
+import { auditLogs, categories, invitations, products, themes, users, workspaceMembers, workspaces } from "../schema";
 import { withWorkspace } from "../tenant";
 
 export function isUniqueViolation(error: unknown, constraint?: string) {
@@ -32,9 +33,16 @@ export async function insertWorkspace(input: {
     await tx.execute(sql`select set_config('app.workspace_id', ${workspace.id}, true)`);
     await tx.insert(products).values({ workspaceId: workspace.id, name: input.productName, slug: input.productSlug, isDefault: true });
     await tx.insert(themes).values({ workspaceId: workspace.id, colorMode: input.colorMode });
+    await tx.insert(categories).values(DEFAULT_CATEGORIES.map((category, position) => ({ ...category, position, workspaceId: workspace.id })));
     await appendAudit(tx, { workspaceId: workspace.id, actorId: input.ownerId, action: "workspace.created", targetType: "workspace", targetId: workspace.id });
     return workspace;
   });
+}
+
+/** Every workspace id, for jobs that sweep all tenants (scheduler catch-up, trash purge). */
+export async function selectAllWorkspaceIds() {
+  const rows = await db.select({ id: workspaces.id }).from(workspaces);
+  return rows.map((row) => row.id);
 }
 
 export async function findWorkspacesForUser(userId: string) {
@@ -48,7 +56,14 @@ export async function findWorkspacesForUser(userId: string) {
 
 export async function findMembership(userId: string, where: { slug: string } | { id: string }) {
   const [row] = await db
-    .select({ id: workspaces.id, name: workspaces.name, slug: workspaces.slug, role: workspaceMembers.role })
+    .select({
+      id: workspaces.id,
+      name: workspaces.name,
+      slug: workspaces.slug,
+      role: workspaceMembers.role,
+      requireReview: workspaces.requireReview,
+      timezone: workspaces.timezone,
+    })
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
     .where(
@@ -66,18 +81,24 @@ export async function workspaceSlugTaken(slug: string) {
   return Boolean(row);
 }
 
-export async function updateWorkspaceRow(workspaceId: string, actorId: string, values: { name: string; slug: string }) {
+export type WorkspaceSettings = { name: string; slug: string; timezone: string; requireReview: boolean };
+
+export async function updateWorkspaceRow(workspaceId: string, actorId: string, values: WorkspaceSettings) {
   return withWorkspace({ workspaceId }, async (tx) => {
     const [before] = await tx.select().from(workspaces).where(eq(workspaces.id, workspaceId));
     const [after] = await tx.update(workspaces).set(values).where(eq(workspaces.id, workspaceId)).returning();
-    await appendAudit(tx, {
-      workspaceId,
-      actorId,
-      action: "workspace.updated",
-      targetType: "workspace",
-      targetId: workspaceId,
-      metadata: { from: { name: before.name, slug: before.slug }, to: values },
-    });
+    // Record only what changed, so the audit log reads as a list of decisions.
+    const changed = (Object.keys(values) as (keyof WorkspaceSettings)[]).filter((key) => before[key] !== values[key]);
+    if (changed.length) {
+      await appendAudit(tx, {
+        workspaceId,
+        actorId,
+        action: "workspace.settings_changed",
+        targetType: "workspace",
+        targetId: workspaceId,
+        metadata: Object.fromEntries(changed.map((key) => [key, { from: before[key], to: values[key] }])),
+      });
+    }
     return { before, after };
   });
 }
@@ -91,6 +112,16 @@ export async function listMembers(workspaceId: string) {
     .innerJoin(users, eq(users.id, workspaceMembers.userId))
     .where(eq(workspaceMembers.workspaceId, workspaceId))
     .orderBy(asc(users.name));
+}
+
+/** Everything a permission check needs: the member's role and the workspace's review setting. */
+export async function findAccessContext(workspaceId: string, userId: string) {
+  const [row] = await db
+    .select({ role: workspaceMembers.role, requireReview: workspaces.requireReview, timezone: workspaces.timezone })
+    .from(workspaceMembers)
+    .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+    .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)));
+  return row ?? null;
 }
 
 export async function findMemberRole(workspaceId: string, userId: string): Promise<Role | null> {

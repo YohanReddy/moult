@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
+  date,
   index,
   integer,
   jsonb,
@@ -93,6 +95,10 @@ export const workspaces = pgTable("workspaces", {
   name: text("name").notNull(),
   // Also the public subdomain: <slug>.moult.site
   slug: text("slug").notNull().unique(),
+  // IANA zone used to show and enter schedule times, e.g. "Europe/Berlin".
+  timezone: text("timezone").notNull().default("UTC"),
+  // When on, editors submit for review and only admins and owners publish or schedule.
+  requireReview: boolean("require_review").notNull().default(false),
   ...timestamps,
 });
 
@@ -139,6 +145,8 @@ export const invitations = pgTable(
 
 /* ---------------------------------------------------------------- Tenant content (RLS enforced) */
 
+export const visibilityEnum = pgEnum("product_visibility", ["public", "hidden"]);
+
 export const products = pgTable(
   "products",
   {
@@ -148,7 +156,13 @@ export const products = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     slug: text("slug").notNull(),
+    description: text("description").notNull().default(""),
+    logoAssetId: uuid("logo_asset_id").references(() => assets.id, { onDelete: "set null" }),
+    // A palette token name (src/lib/palette.ts), never a raw color.
+    accentColor: text("accent_color"),
+    visibility: visibilityEnum("visibility").notNull().default("public"),
     isDefault: boolean("is_default").notNull().default(false),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -166,10 +180,50 @@ export const categories = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     slug: text("slug").notNull(),
+    // A palette token name (src/lib/palette.ts).
+    color: text("color").notNull().default("gray"),
+    position: integer("position").notNull().default(0),
+    // Set on the five defaults (features, improvements, fixes, security, breaking). Defaults can be
+    // renamed and recolored but not deleted.
+    defaultKey: text("default_key"),
     ...timestamps,
   },
-  (t) => [uniqueIndex("categories_workspace_slug_idx").on(t.workspaceId, t.slug)],
+  (t) => [
+    uniqueIndex("categories_workspace_slug_idx").on(t.workspaceId, t.slug),
+    uniqueIndex("categories_workspace_default_idx").on(t.workspaceId, t.defaultKey),
+  ],
 );
+
+export const tags = pgTable(
+  "tags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("tags_workspace_slug_idx").on(t.workspaceId, t.slug)],
+);
+
+export const collections = pgTable(
+  "collections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    description: text("description").notNull().default(""),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("collections_workspace_slug_idx").on(t.workspaceId, t.slug)],
+);
+
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
 export const updateStatusEnum = pgEnum("update_status", ["draft", "in_review", "scheduled", "published", "archived"]);
 
@@ -185,19 +239,68 @@ export const updates = pgTable(
       .references(() => products.id, { onDelete: "restrict" }),
     authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
     status: updateStatusEnum("status").notNull().default("draft"),
+    categoryId: uuid("category_id").references(() => categories.id, { onDelete: "set null" }),
     // Working copy edited in the dashboard. The public site reads publishedRevisionId instead.
     title: text("title").notNull(),
     slug: text("slug").notNull(),
     summary: text("summary").notNull().default(""),
     contentMdx: text("content_mdx").notNull().default(""),
+    version: text("version"),
+    // The date readers see. Defaults to the publish date when unset.
+    releaseDate: date("release_date", { mode: "string" }),
     publishedRevisionId: uuid("published_revision_id"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    // Latest "request changes" note from a reviewer, cleared when the update is resubmitted.
+    reviewNote: text("review_note"),
+    // Soft delete. Trashed updates are purged after 30 days by a job.
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    search: tsvector("search").generatedAlwaysAs(
+      sql`setweight(to_tsvector('english'::regconfig, coalesce(title, '')), 'A') || setweight(to_tsvector('english'::regconfig, coalesce(summary, '')), 'B') || setweight(to_tsvector('english'::regconfig, coalesce(content_mdx, '')), 'C')`,
+    ),
     ...timestamps,
   },
   (t) => [
     uniqueIndex("updates_workspace_slug_idx").on(t.workspaceId, t.slug),
     index("updates_workspace_status_idx").on(t.workspaceId, t.status, t.publishedAt),
+    index("updates_workspace_updated_idx").on(t.workspaceId, t.updatedAt, t.id),
+    index("updates_scheduled_idx").on(t.scheduledFor).where(sql`${t.status} = 'scheduled'`),
+    index("updates_deleted_idx").on(t.deletedAt).where(sql`${t.deletedAt} is not null`),
+    index("updates_search_idx").using("gin", t.search),
   ],
+);
+
+export const updateTags = pgTable(
+  "update_tags",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    updateId: uuid("update_id")
+      .notNull()
+      .references(() => updates.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.updateId, t.tagId] }), index("update_tags_tag_idx").on(t.tagId)],
+);
+
+export const collectionUpdates = pgTable(
+  "collection_updates",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    collectionId: uuid("collection_id")
+      .notNull()
+      .references(() => collections.id, { onDelete: "cascade" }),
+    updateId: uuid("update_id")
+      .notNull()
+      .references(() => updates.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.collectionId, t.updateId] }), index("collection_updates_update_idx").on(t.updateId)],
 );
 
 export const updateRevisions = pgTable(
@@ -252,13 +355,17 @@ export const assets = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
+    // Immutable, content-hashed: <workspaceId>/<sha256>.<ext>
     storageKey: text("storage_key").notNull().unique(),
+    sha256: text("sha256").notNull(),
     mimeType: text("mime_type").notNull(),
     byteSize: integer("byte_size").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
     uploadedById: uuid("uploaded_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("assets_workspace_idx").on(t.workspaceId)],
+  (t) => [index("assets_workspace_idx").on(t.workspaceId), uniqueIndex("assets_workspace_sha_idx").on(t.workspaceId, t.sha256)],
 );
 
 // Append-only. The migration revokes UPDATE and DELETE from the application role.
