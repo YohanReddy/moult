@@ -1,0 +1,36 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { SiteShell } from "@/components/site/site-shell";
+import { UpdateArticle } from "@/components/site/update-views";
+import { parseMdx } from "@/lib/mdx";
+import { requireWorkspace } from "@/server/auth/session";
+import { getUpdate } from "@/server/services/updates";
+
+export const metadata: Metadata = { title: "Preview", robots: { index: false, follow: false } };
+
+export default async function PreviewPage({ params }: PageProps<"/app/[workspace]/updates/[id]/preview">) {
+  const { workspace: slug, id } = await params;
+  const { user, access } = await requireWorkspace(slug, `/app/${slug}/updates/${id}/preview`);
+  const update = await getUpdate(user.id, access.id, id);
+  if (!update) notFound();
+  const parsed = parseMdx(update.contentMdx);
+  const editorHref = `/app/${access.slug}/updates/${id}`;
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <div role="status" className="sticky top-0 z-30 flex items-center justify-center gap-3 bg-fg px-4 py-2 text-sm text-canvas">
+        <span>Preview of the current draft. Visitors cannot see this page.</span>
+        <a href={editorHref} className="font-medium underline underline-offset-2">
+          Back to editor
+        </a>
+      </div>
+      <SiteShell name={access.name} homeHref={editorHref}>
+        <UpdateArticle
+          update={{ ...update, publishedAt: update.publishedAt ?? new Date(), tree: parsed.ok ? parsed.tree : null }}
+          homeHref={editorHref}
+          hrefFor={() => editorHref}
+        />
+      </SiteShell>
+    </div>
+  );
+}

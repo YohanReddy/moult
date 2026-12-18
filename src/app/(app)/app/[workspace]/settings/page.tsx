@@ -1,0 +1,32 @@
+import type { Metadata } from "next";
+import { atLeast } from "@/lib/roles";
+import { env } from "@/lib/env";
+import { requireWorkspace } from "@/server/auth/session";
+import { getMembers } from "@/server/services/workspaces";
+import { GeneralSettings, MembersSettings } from "./settings-forms";
+
+export const metadata: Metadata = { title: "Settings" };
+
+export default async function SettingsPage({ params }: PageProps<"/app/[workspace]/settings">) {
+  const { workspace: slug } = await params;
+  const { user, access } = await requireWorkspace(slug, `/app/${slug}/settings`);
+  const { members, invitations } = await getMembers(user.id, access.id);
+  const isAdmin = atLeast(access.role, "admin");
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-8 px-4 py-6 sm:px-6 lg:py-8">
+      <div className="flex flex-col gap-0.5">
+        <h1 className="text-lg font-semibold tracking-tight">Settings</h1>
+        <p className="text-sm text-fg-muted">Workspace details and the people who work in it.</p>
+      </div>
+      <GeneralSettings workspace={{ name: access.name, slug: access.slug }} sitesDomain={env.SITES_DOMAIN} canEdit={isAdmin} />
+      <MembersSettings
+        workspaceSlug={access.slug}
+        currentUserId={user.id}
+        currentRole={access.role}
+        members={members.map((member) => ({ ...member, joinedAt: member.joinedAt.toISOString() }))}
+        invitations={invitations.map((invitation) => ({ ...invitation, expiresAt: invitation.expiresAt.toISOString() }))}
+      />
+    </div>
+  );
+}
