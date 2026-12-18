@@ -1,4 +1,4 @@
-import { Callout, CodeBlock, Heading, List, Paragraph, Prose } from "@/components/site/prose";
+import { Callout, CodeBlock, Heading, List, ListItem, Paragraph, Prose } from "@/components/site/prose";
 import type { Block } from "../fixtures";
 
 /** `excerpt` renders the lead of an update for the feed: blocks before the first heading, at most two. */
@@ -18,7 +18,13 @@ export function Blocks({ blocks, excerpt = false }: { blocks: Block[]; excerpt?:
               </Heading>
             );
           case "ul":
-            return <List key={index} items={block.items} />;
+            return (
+              <List key={index}>
+                {block.items.map((item) => (
+                  <ListItem key={item}>{item}</ListItem>
+                ))}
+              </List>
+            );
           case "callout":
             return (
               <Callout key={index} tone={block.tone}>

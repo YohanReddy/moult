@@ -219,7 +219,7 @@ export function Showcase() {
             title="Delete “Scheduled publishing”?"
             description="It moves to trash and leaves the public site immediately. You can restore it for 30 days."
             confirmLabel="Delete update"
-            onConfirm={() => toast("Update moved to trash", { action: { label: "Undo", onClick: () => toast.success("Restored") } })}
+            onConfirm={() => { toast("Update moved to trash", { action: { label: "Undo", onClick: () => toast.success("Restored") } }); }}
           />
         </Row>
         <Row label="Dropdown">

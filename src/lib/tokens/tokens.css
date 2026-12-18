@@ -101,3 +101,53 @@
 
   --shadow-popover-value: 0 0 0 1px rgb(244 242 239 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.6);
 }
+
+/*
+ * Public sites set to "match visitor" follow the operating system. CSS cannot join a media query
+ * to a selector list, so this repeats the dark block; tokens.test.ts keeps the two identical.
+ */
+@media (prefers-color-scheme: dark) {
+  .scheme-system {
+    color-scheme: dark;
+
+    --canvas: #121110;
+    --surface: #1a1918;
+    --subtle: #222120;
+    --muted: #2c2a28;
+
+    --fg: #f4f2ef;
+    --fg-muted: #bab4ad;
+    --fg-subtle: #968f88;
+    --fg-faint: #6b655f;
+
+    --border: rgb(244 242 239 / 0.09);
+    --border-strong: rgb(244 242 239 / 0.16);
+
+    --accent: #4c5ed0;
+    --accent-hover: #5a6bd8;
+    --accent-fg: #ffffff;
+    --accent-subtle: rgb(110 127 232 / 0.16);
+    --accent-subtle-fg: #b3bdf6;
+    --accent-text: #9aa7f2;
+
+    --success: #4fae74;
+    --success-subtle: rgb(79 174 116 / 0.15);
+    --success-subtle-fg: #8fd3a8;
+    --warning: #d9922f;
+    --warning-subtle: rgb(217 146 47 / 0.15);
+    --warning-subtle-fg: #f0c27f;
+    --danger: #c4392f;
+    --danger-hover: #cf4338;
+    --danger-fg: #ffffff;
+    --danger-text: #f08a80;
+    --danger-subtle: rgb(229 83 72 / 0.16);
+    --danger-subtle-fg: #f4a59e;
+
+    --ring: rgb(110 127 232 / 0.55);
+    --overlay: rgb(0 0 0 / 0.55);
+    --selection: rgb(110 127 232 / 0.3);
+
+    --shadow-popover-value: 0 0 0 1px rgb(244 242 239 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+}
+}
+

@@ -167,3 +167,119 @@
     }
   }
 }
+
+/* Visual editor content. Mirrors the public theme closely enough to write in, using app tokens. */
+@layer components {
+  .editor-content {
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(4);
+    font-size: var(--text-md);
+    line-height: 1.65;
+    color: var(--color-fg);
+  }
+  .editor-content h2 {
+    margin-top: --spacing(3);
+    font-size: var(--text-xl);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .editor-content h3 {
+    margin-top: --spacing(2);
+    font-size: var(--text-lg);
+    font-weight: 600;
+  }
+  .editor-content h4 {
+    font-size: var(--text-md);
+    font-weight: 600;
+  }
+  .editor-content ul,
+  .editor-content ol {
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(1);
+    padding-left: --spacing(5);
+  }
+  .editor-content ul {
+    list-style: disc;
+  }
+  .editor-content ol {
+    list-style: decimal;
+  }
+  .editor-content li > p + * {
+    margin-top: --spacing(1);
+  }
+  .editor-content blockquote {
+    border-left: 2px solid var(--color-border-strong);
+    padding-left: --spacing(4);
+    color: var(--color-fg-muted);
+  }
+  .editor-content a {
+    color: var(--color-accent-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .editor-content code {
+    border-radius: var(--radius-xs);
+    background: var(--color-muted);
+    padding: 0.1em 0.3em;
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+  }
+  .editor-content pre {
+    overflow-x: auto;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-subtle);
+    padding: --spacing(3) --spacing(4);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+  .editor-content pre code {
+    background: none;
+    padding: 0;
+  }
+  .editor-content hr {
+    border-color: var(--color-border);
+  }
+  .editor-content img {
+    max-width: 100%;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+  }
+  .editor-content img.ProseMirror-selectednode {
+    outline: 2px solid var(--color-ring);
+  }
+  .editor-content .editor-callout {
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(3);
+    border-radius: var(--radius-lg);
+    padding: --spacing(3) --spacing(4);
+    font-size: var(--text-base);
+  }
+  .editor-content .editor-callout[data-callout="info"] {
+    background: var(--color-accent-subtle);
+    color: var(--color-accent-subtle-fg);
+  }
+  .editor-content .editor-callout[data-callout="success"] {
+    background: var(--color-success-subtle);
+    color: var(--color-success-subtle-fg);
+  }
+  .editor-content .editor-callout[data-callout="warning"] {
+    background: var(--color-warning-subtle);
+    color: var(--color-warning-subtle-fg);
+  }
+  .editor-content .editor-callout[data-callout="danger"] {
+    background: var(--color-danger-subtle);
+    color: var(--color-danger-subtle-fg);
+  }
+  /* Hint shown while the document is a single empty paragraph. */
+  .editor-content > p:only-child:has(> br.ProseMirror-trailingBreak:only-child)::before {
+    content: "Write what shipped, and why it matters";
+    float: left;
+    height: 0;
+    pointer-events: none;
+    color: var(--color-fg-faint);
+  }
+}

@@ -2,9 +2,9 @@
 
 import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from "radix-ui";
 import { X } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { buttonClasses, type ButtonVariant } from "./button";
+import { Button, buttonClasses, type ButtonVariant } from "./button";
 
 const overlay = "fixed inset-0 z-50 bg-overlay animate-fade-in";
 const panel =
@@ -55,26 +55,40 @@ export function DialogFooter({ className, ...props }: ComponentProps<"div">) {
 }
 
 type ConfirmDialogProps = {
-  trigger: ReactNode;
+  /** Uncontrolled use: the element that opens the dialog. Controlled use passes open and onOpenChange. */
+  trigger?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   title: ReactNode;
   description: ReactNode;
   confirmLabel: string;
   confirmVariant?: ButtonVariant;
-  onConfirm: () => void;
+  /** May return a promise: the dialog stays open, with the button busy, until it settles. */
+  onConfirm: () => void | Promise<void>;
 };
 
 /** Confirmation for destructive actions. The confirm button names the action ("Delete update"). */
 export function ConfirmDialog({
   trigger,
+  open,
+  onOpenChange,
   title,
   description,
   confirmLabel,
   confirmVariant = "danger",
   onConfirm,
 }: ConfirmDialogProps) {
+  const [innerOpen, setInnerOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const isOpen = open ?? innerOpen;
+  const setOpen = (value: boolean) => {
+    if (pending) return;
+    setInnerOpen(value);
+    onOpenChange?.(value);
+  };
   return (
-    <AlertPrimitive.Root>
-      <AlertPrimitive.Trigger asChild>{trigger}</AlertPrimitive.Trigger>
+    <AlertPrimitive.Root open={isOpen} onOpenChange={setOpen}>
+      {trigger ? <AlertPrimitive.Trigger asChild>{trigger}</AlertPrimitive.Trigger> : null}
       <AlertPrimitive.Portal>
         <AlertPrimitive.Overlay className={overlay} />
         <AlertPrimitive.Content className={panel}>
@@ -83,10 +97,25 @@ export function ConfirmDialog({
             <AlertPrimitive.Description className="text-sm text-fg-muted">{description}</AlertPrimitive.Description>
           </div>
           <DialogFooter>
-            <AlertPrimitive.Cancel className={buttonClasses({ variant: "secondary" })}>Cancel</AlertPrimitive.Cancel>
-            <AlertPrimitive.Action className={buttonClasses({ variant: confirmVariant })} onClick={onConfirm}>
+            <AlertPrimitive.Cancel className={buttonClasses({ variant: "secondary" })} disabled={pending}>
+              Cancel
+            </AlertPrimitive.Cancel>
+            <Button
+              variant={confirmVariant}
+              loading={pending}
+              onClick={async () => {
+                setPending(true);
+                try {
+                  await onConfirm();
+                } finally {
+                  setPending(false);
+                  setInnerOpen(false);
+                  onOpenChange?.(false);
+                }
+              }}
+            >
               {confirmLabel}
-            </AlertPrimitive.Action>
+            </Button>
           </DialogFooter>
         </AlertPrimitive.Content>
       </AlertPrimitive.Portal>

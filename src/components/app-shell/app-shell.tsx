@@ -2,8 +2,6 @@
 
 import { Dialog as DialogPrimitive } from "radix-ui";
 import {
-  BarChart3,
-  Boxes,
   Check,
   ChevronsUpDown,
   ExternalLink,
@@ -14,11 +12,11 @@ import {
   Plus,
   Search,
   Settings,
-  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import {
   CommandDialog,
@@ -39,14 +37,23 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/cn";
 
-type Workspace = { name: string; site: string };
+const icons = { updates: LayoutList, settings: Settings } as const;
 
-const nav = [
-  { label: "Updates", icon: LayoutList, key: "updates" },
-  { label: "Products", icon: Boxes, key: "products" },
-  { label: "Subscribers", icon: Users, key: "subscribers" },
-  { label: "Analytics", icon: BarChart3, key: "analytics" },
-] as const;
+export type ShellNavItem = { key: keyof typeof icons; label: string; href: string };
+
+export type AppShellProps = {
+  workspace: { name: string; slug: string };
+  workspaces: { name: string; slug: string }[];
+  user: { name: string; email: string };
+  nav: ShellNavItem[];
+  /** Defaults to the nav item whose href starts the current path. */
+  active?: ShellNavItem["key"];
+  site: { label: string; href: string };
+  /** Server action that creates a draft and redirects to it. Omitted for read-only roles. */
+  newUpdate?: () => Promise<void>;
+  signOut?: () => Promise<void>;
+  children: ReactNode;
+};
 
 export function Monogram({ name, className }: { name: string; className?: string }) {
   return (
@@ -54,12 +61,22 @@ export function Monogram({ name, className }: { name: string; className?: string
       aria-hidden
       className={cn("grid size-6 shrink-0 place-items-center rounded-sm bg-fg text-xs font-semibold text-canvas", className)}
     >
-      {name.slice(0, 1)}
+      {name.slice(0, 1).toUpperCase()}
     </span>
   );
 }
 
-function WorkspaceSwitcher({ workspace }: { workspace: Workspace }) {
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
+}
+
+function WorkspaceSwitcher({ workspace, workspaces }: Pick<AppShellProps, "workspace" | "workspaces">) {
+  const router = useRouter();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -72,30 +89,38 @@ function WorkspaceSwitcher({ workspace }: { workspace: Workspace }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-56">
         <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
-        <DropdownMenuItem icon={<Monogram name={workspace.name} className="size-5" />}>
-          <span className="flex items-center justify-between gap-2">
-            {workspace.name} <Check className="size-4 text-accent-text" aria-hidden />
-          </span>
-        </DropdownMenuItem>
+        {workspaces.map((item) => (
+          <DropdownMenuItem
+            key={item.slug}
+            icon={<Monogram name={item.name} className="size-5" />}
+            onSelect={() => router.push(`/app/${item.slug}/updates`)}
+          >
+            <span className="flex items-center justify-between gap-2">
+              <span className="truncate">{item.name}</span>
+              {item.slug === workspace.slug ? <Check className="size-4 text-accent-text" aria-label="Current" /> : null}
+            </span>
+          </DropdownMenuItem>
+        ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem icon={<Plus aria-hidden />}>Create workspace</DropdownMenuItem>
+        <DropdownMenuItem icon={<Plus aria-hidden />} onSelect={() => router.push("/app/new")}>
+          Create workspace
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 function SidebarContent({
-  workspace,
-  active,
   onSearch,
-}: {
-  workspace: Workspace;
-  active: string;
-  onSearch: () => void;
-}) {
+  ...props
+}: Omit<AppShellProps, "children"> & { onSearch: () => void }) {
+  const { workspace, workspaces, user, nav, site, signOut } = props;
+  const pathname = usePathname();
+  const active = props.active ?? nav.find((item) => pathname.startsWith(item.href))?.key;
+  const [signingOut, startSignOut] = useTransition();
   return (
     <div className="flex h-full flex-col gap-4 p-3">
-      <WorkspaceSwitcher workspace={workspace} />
+      <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} />
       <button
         type="button"
         onClick={onSearch}
@@ -106,49 +131,52 @@ function SidebarContent({
         <Kbd>⌘K</Kbd>
       </button>
       <nav aria-label="Main" className="flex flex-col gap-0.5">
-        {nav.map(({ label, icon: Icon, key }) => (
-          <Link
-            key={key}
-            href={key === "updates" ? "/dev/reference/updates" : `/dev/reference/updates#${key}`}
-            aria-current={active === key ? "page" : undefined}
-            className={cn(
-              "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm font-medium text-fg-muted transition-colors hover:bg-subtle hover:text-fg",
-              "aria-[current=page]:bg-muted aria-[current=page]:text-fg",
-            )}
-          >
-            <Icon className="size-4 shrink-0" aria-hidden />
-            {label}
-          </Link>
-        ))}
+        {nav.map(({ label, key, href }) => {
+          const Icon = icons[key];
+          return (
+            <Link
+              key={key}
+              href={href}
+              aria-current={active === key ? "page" : undefined}
+              className={cn(
+                "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm font-medium text-fg-muted transition-colors hover:bg-subtle hover:text-fg",
+                "aria-[current=page]:bg-muted aria-[current=page]:text-fg",
+              )}
+            >
+              <Icon className="size-4 shrink-0" aria-hidden />
+              {label}
+            </Link>
+          );
+        })}
       </nav>
       <div className="mt-auto flex flex-col gap-0.5">
-        <Link
-          href="/dev/reference/site"
+        <a
+          href={site.href}
+          target="_blank"
+          rel="noreferrer"
           className="flex h-8 items-center gap-2.5 rounded-md px-2 text-sm font-medium text-fg-muted hover:bg-subtle hover:text-fg"
         >
-          <ExternalLink className="size-4" aria-hidden />
-          <span className="flex-1 truncate">{workspace.site}</span>
-        </Link>
-        <Link
-          href="/dev/reference/updates#settings"
-          className="flex h-8 items-center gap-2.5 rounded-md px-2 text-sm font-medium text-fg-muted hover:bg-subtle hover:text-fg"
-        >
-          <Settings className="size-4" aria-hidden />
-          Settings
-        </Link>
+          <ExternalLink className="size-4 shrink-0" aria-hidden />
+          <span className="flex-1 truncate">{site.label}</span>
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
         <DropdownMenu>
           <DropdownMenuTrigger className="mt-2 flex h-10 items-center gap-2.5 rounded-md border-t px-2 pt-2 text-left text-sm hover:bg-subtle">
-            <span aria-hidden className="grid size-6 place-items-center rounded-full bg-accent-subtle text-xs font-medium text-accent-subtle-fg">
-              MO
+            <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-accent-subtle text-xs font-medium text-accent-subtle-fg">
+              {initials(user.name)}
             </span>
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate font-medium">Mara Okafor</span>
-            </span>
+            <span className="min-w-0 flex-1 truncate font-medium">{user.name}</span>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" className="w-56">
-            <DropdownMenuItem icon={<Settings aria-hidden />}>Account settings</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem icon={<LogOut aria-hidden />}>Sign out</DropdownMenuItem>
+            <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+            {signOut ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem icon={<LogOut aria-hidden />} disabled={signingOut} onSelect={() => startSignOut(signOut)}>
+                  Sign out
+                </DropdownMenuItem>
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -156,17 +184,12 @@ function SidebarContent({
   );
 }
 
-export function AppShell({
-  workspace,
-  active,
-  children,
-}: {
-  workspace: Workspace;
-  active: string;
-  children: ReactNode;
-}) {
+export function AppShell({ children, ...props }: AppShellProps) {
+  const router = useRouter();
   const [commandOpen, setCommandOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [creating, startCreating] = useTransition();
+  const { workspace, workspaces, nav, site, newUpdate } = props;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -184,10 +207,15 @@ export function AppShell({
     setCommandOpen(true);
   };
 
+  const run = (fn: () => void) => () => {
+    setCommandOpen(false);
+    fn();
+  };
+
   return (
     <div className="flex min-h-dvh">
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 border-r bg-canvas lg:block">
-        <SidebarContent workspace={workspace} active={active} onSearch={openSearch} />
+        <SidebarContent {...props} onSearch={openSearch} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col bg-surface lg:bg-canvas">
@@ -209,7 +237,7 @@ export function AppShell({
                 >
                   <X aria-hidden />
                 </DialogPrimitive.Close>
-                <SidebarContent workspace={workspace} active={active} onSearch={openSearch} />
+                <SidebarContent {...props} onSearch={openSearch} />
               </DialogPrimitive.Content>
             </DialogPrimitive.Portal>
           </DialogPrimitive.Root>
@@ -223,24 +251,45 @@ export function AppShell({
       </div>
 
       <CommandDialog open={commandOpen} onOpenChange={setCommandOpen}>
-        <CommandInput placeholder="Search updates or run a command" />
+        <CommandInput placeholder="Search pages or run a command" />
         <CommandList>
           <CommandEmpty>No matching commands.</CommandEmpty>
-          <CommandGroup heading="Create">
-            <CommandItem icon={<FilePlus2 aria-hidden />} shortcut="C" onSelect={() => setCommandOpen(false)}>
-              New update
-            </CommandItem>
-          </CommandGroup>
-          <CommandGroup heading="Go to">
-            {nav.map(({ label, icon: Icon, key }) => (
-              <CommandItem key={key} icon={<Icon aria-hidden />} onSelect={() => setCommandOpen(false)}>
-                {label}
+          {newUpdate ? (
+            <CommandGroup heading="Create">
+              <CommandItem icon={<FilePlus2 aria-hidden />} disabled={creating} onSelect={run(() => startCreating(newUpdate))}>
+                New update
               </CommandItem>
-            ))}
-            <CommandItem icon={<Settings aria-hidden />} onSelect={() => setCommandOpen(false)}>
-              Settings
+            </CommandGroup>
+          ) : null}
+          <CommandGroup heading="Go to">
+            {nav.map(({ label, key, href }) => {
+              const Icon = icons[key];
+              return (
+                <CommandItem key={key} icon={<Icon aria-hidden />} onSelect={run(() => router.push(href))}>
+                  {label}
+                </CommandItem>
+              );
+            })}
+            <CommandItem icon={<ExternalLink aria-hidden />} onSelect={run(() => window.open(site.href, "_blank", "noreferrer"))}>
+              View public changelog
             </CommandItem>
           </CommandGroup>
+          {workspaces.length > 1 ? (
+            <CommandGroup heading="Switch workspace">
+              {workspaces
+                .filter((item) => item.slug !== workspace.slug)
+                .map((item) => (
+                  <CommandItem
+                    key={item.slug}
+                    value={`workspace ${item.name}`}
+                    icon={<Monogram name={item.name} className="size-4" />}
+                    onSelect={run(() => router.push(`/app/${item.slug}/updates`))}
+                  >
+                    {item.name}
+                  </CommandItem>
+                ))}
+            </CommandGroup>
+          ) : null}
         </CommandList>
       </CommandDialog>
     </div>
