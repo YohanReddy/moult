@@ -1,0 +1,103 @@
+/*
+ * Moult design tokens. The only file in src/ allowed to contain raw color values.
+ * Everything else consumes these through the Tailwind theme in app/globals.css.
+ * See moult-docs/DESIGN.md for the rationale behind each value.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces: warm neutral scale, canvas sits slightly below surface. */
+  --canvas: #faf9f7;
+  --surface: #ffffff;
+  --subtle: #f4f3f0;
+  --muted: #ebe9e5;
+
+  /* Text */
+  --fg: #1c1a18;
+  --fg-muted: #57524c;
+  --fg-subtle: #736d66;
+  --fg-faint: #a19b94;
+
+  /* Borders: low-alpha warm black so they sit correctly on any surface. */
+  --border: rgb(41 37 33 / 0.1);
+  --border-strong: rgb(41 37 33 / 0.18);
+
+  /* Accent: one restrained ink blue. */
+  --accent: #3a4fc4;
+  --accent-hover: #3042a8;
+  --accent-fg: #ffffff;
+  --accent-subtle: #eef0fa;
+  --accent-subtle-fg: #2f3f9e;
+  --accent-text: #3a4fc4;
+
+  /* Semantic states */
+  --success: #2c7a4b;
+  --success-subtle: #e9f3ec;
+  --success-subtle-fg: #23633c;
+  --warning: #a35a06;
+  --warning-subtle: #fbf1e2;
+  --warning-subtle-fg: #8a4b05;
+  --danger: #c0342a;
+  --danger-hover: #a52c23;
+  --danger-fg: #ffffff;
+  --danger-text: #b8322a;
+  --danger-subtle: #fcecea;
+  --danger-subtle-fg: #a12b22;
+
+  /* Focus ring and overlays */
+  --ring: rgb(58 79 196 / 0.45);
+  --overlay: rgb(28 26 24 / 0.32);
+  --selection: rgb(58 79 196 / 0.16);
+
+  /* Elevation: popovers and menus only. */
+  --shadow-popover-value: 0 1px 2px rgb(28 26 24 / 0.06), 0 8px 24px -6px rgb(28 26 24 / 0.14);
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --canvas: #121110;
+  --surface: #1a1918;
+  --subtle: #222120;
+  --muted: #2c2a28;
+
+  --fg: #f4f2ef;
+  --fg-muted: #bab4ad;
+  --fg-subtle: #968f88;
+  --fg-faint: #6b655f;
+
+  --border: rgb(244 242 239 / 0.09);
+  --border-strong: rgb(244 242 239 / 0.16);
+
+  --accent: #4c5ed0;
+  --accent-hover: #5a6bd8;
+  --accent-fg: #ffffff;
+  --accent-subtle: rgb(110 127 232 / 0.16);
+  --accent-subtle-fg: #b3bdf6;
+  --accent-text: #9aa7f2;
+
+  --success: #4fae74;
+  --success-subtle: rgb(79 174 116 / 0.15);
+  --success-subtle-fg: #8fd3a8;
+  --warning: #d9922f;
+  --warning-subtle: rgb(217 146 47 / 0.15);
+  --warning-subtle-fg: #f0c27f;
+  --danger: #c4392f;
+  --danger-hover: #cf4338;
+  --danger-fg: #ffffff;
+  --danger-text: #f08a80;
+  --danger-subtle: rgb(229 83 72 / 0.16);
+  --danger-subtle-fg: #f4a59e;
+
+  --ring: rgb(110 127 232 / 0.55);
+  --overlay: rgb(0 0 0 / 0.55);
+  --selection: rgb(110 127 232 / 0.3);
+
+  --shadow-popover-value: 0 0 0 1px rgb(244 242 239 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+}
