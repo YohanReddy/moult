@@ -53,6 +53,32 @@
   /* Elevation: popovers and menus only. */
   --shadow-popover-value: 0 1px 2px rgb(28 26 24 / 0.06), 0 8px 24px -6px rgb(28 26 24 / 0.14);
 
+  /* Categorical palette for categories and product accents (src/lib/palette.ts). */
+  --palette-gray: #8a837c;
+  --palette-gray-subtle: #f0eeeb;
+  --palette-gray-subtle-fg: #4d4842;
+  --palette-blue: #3a63c4;
+  --palette-blue-subtle: #eaf0fb;
+  --palette-blue-subtle-fg: #2c4f9e;
+  --palette-green: #2c7a4b;
+  --palette-green-subtle: #e9f3ec;
+  --palette-green-subtle-fg: #23633c;
+  --palette-amber: #a35a06;
+  --palette-amber-subtle: #fbf1e2;
+  --palette-amber-subtle-fg: #8a4b05;
+  --palette-red: #c0342a;
+  --palette-red-subtle: #fcecea;
+  --palette-red-subtle-fg: #a12b22;
+  --palette-violet: #6f4cc4;
+  --palette-violet-subtle: #f1ecfb;
+  --palette-violet-subtle-fg: #573a9e;
+  --palette-teal: #1f7a7a;
+  --palette-teal-subtle: #e6f3f2;
+  --palette-teal-subtle-fg: #1a6363;
+  --palette-pink: #b8396f;
+  --palette-pink-subtle: #fbeaf1;
+  --palette-pink-subtle-fg: #962e5a;
+
   /* Motion */
   --duration-fast: 120ms;
   --duration-base: 180ms;
@@ -100,6 +126,32 @@
   --selection: rgb(110 127 232 / 0.3);
 
   --shadow-popover-value: 0 0 0 1px rgb(244 242 239 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+
+  /* Categorical palette for categories and product accents (src/lib/palette.ts). */
+  --palette-gray: #968f88;
+  --palette-gray-subtle: rgb(150 143 136 / 0.16);
+  --palette-gray-subtle-fg: #cfc9c2;
+  --palette-blue: #6e8fe8;
+  --palette-blue-subtle: rgb(110 143 232 / 0.16);
+  --palette-blue-subtle-fg: #b3c4f6;
+  --palette-green: #4fae74;
+  --palette-green-subtle: rgb(79 174 116 / 0.15);
+  --palette-green-subtle-fg: #8fd3a8;
+  --palette-amber: #d9922f;
+  --palette-amber-subtle: rgb(217 146 47 / 0.15);
+  --palette-amber-subtle-fg: #f0c27f;
+  --palette-red: #e5534a;
+  --palette-red-subtle: rgb(229 83 72 / 0.16);
+  --palette-red-subtle-fg: #f4a59e;
+  --palette-violet: #9a7cf0;
+  --palette-violet-subtle: rgb(154 124 240 / 0.16);
+  --palette-violet-subtle-fg: #cbb9f8;
+  --palette-teal: #46b3b0;
+  --palette-teal-subtle: rgb(70 179 176 / 0.15);
+  --palette-teal-subtle-fg: #92d6d3;
+  --palette-pink: #e0679c;
+  --palette-pink-subtle: rgb(224 103 156 / 0.16);
+  --palette-pink-subtle-fg: #f3a9c9;
 }
 
 /*
@@ -148,6 +200,32 @@
     --selection: rgb(110 127 232 / 0.3);
 
     --shadow-popover-value: 0 0 0 1px rgb(244 242 239 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.6);
+
+    /* Categorical palette for categories and product accents (src/lib/palette.ts). */
+    --palette-gray: #968f88;
+    --palette-gray-subtle: rgb(150 143 136 / 0.16);
+    --palette-gray-subtle-fg: #cfc9c2;
+    --palette-blue: #6e8fe8;
+    --palette-blue-subtle: rgb(110 143 232 / 0.16);
+    --palette-blue-subtle-fg: #b3c4f6;
+    --palette-green: #4fae74;
+    --palette-green-subtle: rgb(79 174 116 / 0.15);
+    --palette-green-subtle-fg: #8fd3a8;
+    --palette-amber: #d9922f;
+    --palette-amber-subtle: rgb(217 146 47 / 0.15);
+    --palette-amber-subtle-fg: #f0c27f;
+    --palette-red: #e5534a;
+    --palette-red-subtle: rgb(229 83 72 / 0.16);
+    --palette-red-subtle-fg: #f4a59e;
+    --palette-violet: #9a7cf0;
+    --palette-violet-subtle: rgb(154 124 240 / 0.16);
+    --palette-violet-subtle-fg: #cbb9f8;
+    --palette-teal: #46b3b0;
+    --palette-teal-subtle: rgb(70 179 176 / 0.15);
+    --palette-teal-subtle-fg: #92d6d3;
+    --palette-pink: #e0679c;
+    --palette-pink-subtle: rgb(224 103 156 / 0.16);
+    --palette-pink-subtle-fg: #f3a9c9;
 }
 }
 

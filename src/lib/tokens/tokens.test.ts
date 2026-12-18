@@ -6,6 +6,7 @@ const css = readFileSync(path.join(__dirname, "tokens.css"), "utf8");
 
 function declarations(block: string) {
   return block
+    .replace(/\/\*[\s\S]*?\*\//g, "")
     .split(";")
     .map((line) => line.trim())
     .filter(Boolean)

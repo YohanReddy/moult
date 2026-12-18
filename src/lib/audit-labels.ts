@@ -1,0 +1,56 @@
+/** Readable descriptions of audit log actions. Unknown actions fall back to their raw name. */
+const labels: Record<string, string> = {
+  "update.submit": "submitted an update for review",
+  "update.withdraw": "withdrew an update from review",
+  "update.request_changes": "requested changes on an update",
+  "update.publish": "published an update",
+  "update.publish_changes": "published changes to an update",
+  "update.schedule": "scheduled an update",
+  "update.unschedule": "cancelled a scheduled update",
+  "update.unpublish": "unpublished an update",
+  "update.archive": "archived an update",
+  "update.restore": "restored an archived update",
+  "update.trashed": "moved an update to trash",
+  "update.untrashed": "restored an update from trash",
+  "update.purged": "permanently deleted an update from trash",
+  "update.duplicated": "duplicated an update",
+  "update.revision_restored": "restored an earlier version of an update",
+  "member.invited": "invited a member",
+  "member.invitation_revoked": "revoked an invitation",
+  "member.joined": "joined the workspace",
+  "member.removed": "removed a member",
+  "member.role_changed": "changed a member's role",
+  "workspace.created": "created the workspace",
+  "workspace.settings_changed": "changed workspace settings",
+  "workspace.ownership_transferred": "transferred ownership",
+  "product.created": "created a product",
+  "product.updated": "edited a product",
+  "product.archived": "archived a product",
+  "product.unarchived": "restored a product",
+  "product.made_default": "changed the default product",
+  "product.deleted": "deleted a product",
+  "category.created": "created a category",
+  "category.updated": "edited a category",
+  "category.reordered": "reordered categories",
+  "category.deleted": "deleted a category",
+  "tag.renamed": "renamed a tag",
+  "tag.merged": "merged tags",
+  "tag.deleted": "deleted a tag",
+  "collection.created": "created a collection",
+  "collection.updated": "edited a collection",
+  "collection.deleted": "deleted a collection",
+};
+
+export function auditLabel(action: string) {
+  return labels[action] ?? action;
+}
+
+export const auditAreaLabels: Record<string, string> = {
+  update: "Updates",
+  member: "Members",
+  workspace: "Workspace",
+  product: "Products",
+  category: "Categories",
+  tag: "Tags",
+  collection: "Collections",
+};
