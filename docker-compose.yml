@@ -1,0 +1,20 @@
+# Local services for development: `pnpm dev:up`. Postgres is the only service Phase 1 needs.
+# The app connects as `moult`, a normal role: row level security does not apply to superusers.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      retries: 15
+
+volumes:
+  postgres-data:

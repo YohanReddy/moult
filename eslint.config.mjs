@@ -17,10 +17,31 @@ const tokenRules = {
   ],
 };
 
+// Tenant isolation (CLAUDE.md): tables and the raw client are reachable only inside src/server/db,
+// where every tenant query goes through withWorkspace(). Tests may reach in to probe RLS directly.
+const dataAccessRules = {
+  "no-restricted-imports": [
+    "error",
+    {
+      patterns: [
+        {
+          group: ["@/server/db/schema", "@/server/db/client", "**/db/schema", "**/db/client"],
+          message: "Query tables through src/server/db/queries, never directly.",
+        },
+      ],
+    },
+  ],
+};
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   { files: ["src/**/*.{ts,tsx}"], ignores: ["src/lib/tokens/**"], rules: tokenRules },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/server/db/**", "src/test/**", "src/**/*.test.ts"],
+    rules: dataAccessRules,
+  },
   {
     rules: {
       "@typescript-eslint/no-explicit-any": "error",
