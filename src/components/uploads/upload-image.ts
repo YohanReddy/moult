@@ -3,7 +3,7 @@
 import { completeUploadAction, requestUploadAction } from "@/app/(app)/app/update-actions";
 
 export type UploadedImage = { id: string; url: string; width: number; height: number };
-export type UploadPurpose = "content" | "logo";
+export type UploadPurpose = "content" | "logo" | "brand" | "favicon" | "social";
 
 /**
  * Uploads one image: asks the server for a signed URL, sends the file straight to storage, then

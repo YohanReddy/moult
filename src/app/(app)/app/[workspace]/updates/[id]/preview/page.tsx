@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { SiteShell } from "@/components/site/site-shell";
+import { SiteFrame } from "@/components/site/site-frame";
 import { UpdateArticle } from "@/components/site/update-views";
 import { parseMdx } from "@/lib/mdx";
 import { requireWorkspace } from "@/server/auth/session";
+import { getSiteTheme } from "@/server/services/site";
 import { getUpdate } from "@/server/services/updates";
+import { env } from "@/lib/env";
 
 export const metadata: Metadata = { title: "Preview", robots: { index: false, follow: false } };
 
@@ -14,6 +16,7 @@ export default async function PreviewPage({ params }: PageProps<"/app/[workspace
   const update = await getUpdate(user.id, access.id, id);
   if (!update) notFound();
   const parsed = parseMdx(update.contentMdx);
+  const site = await getSiteTheme(access.id);
   const editorHref = `/app/${access.slug}/updates/${id}`;
 
   return (
@@ -24,13 +27,13 @@ export default async function PreviewPage({ params }: PageProps<"/app/[workspace
           Back to editor
         </a>
       </div>
-      <SiteShell name={access.name} homeHref={editorHref}>
+      <SiteFrame name={access.name} homeHref={editorHref} theme={site.theme} images={site.images} stylesheet={site.stylesheet} badgeHref={env.APP_URL}>
         <UpdateArticle
           update={{ ...update, publishedAt: update.publishedAt ?? new Date(), tree: parsed.ok ? parsed.tree : null }}
           homeHref={editorHref}
           hrefFor={() => editorHref}
         />
-      </SiteShell>
+      </SiteFrame>
     </div>
   );
 }

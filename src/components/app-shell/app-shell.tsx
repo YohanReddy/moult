@@ -9,8 +9,10 @@ import {
   LayoutList,
   Library,
   LogOut,
+  Globe,
   Menu,
   Package,
+  Paintbrush,
   Plus,
   ScrollText,
   Search,
@@ -49,6 +51,8 @@ const icons = {
   tags: Tags,
   collections: Library,
   audit: ScrollText,
+  appearance: Paintbrush,
+  domains: Globe,
   settings: Settings,
 } as const;
 

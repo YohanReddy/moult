@@ -1,7 +1,8 @@
 import { AppShell } from "@/components/app-shell/app-shell";
 import { can } from "@/lib/permissions";
 import { requireWorkspace } from "@/server/auth/session";
-import { siteHost, siteUrl } from "@/server/site-url";
+import { getTenant } from "@/server/services/site";
+import { absoluteUrl, siteUrl } from "@/server/site-url";
 import { listWorkspaces } from "@/server/services/workspaces";
 import { signOutAction } from "../actions";
 import { newUpdateAction } from "../update-actions";
@@ -15,6 +16,10 @@ export default async function WorkspaceLayout({
   const workspaces = await listWorkspaces(user.id);
   const base = `/app/${access.slug}`;
   const review = { requireReview: access.requireReview };
+  // The link to the live site follows its canonical address: custom domain or subdirectory when set.
+  const tenant = await getTenant(access.slug);
+  const live = tenant ? absoluteUrl(tenant.location, "/") : siteUrl(access.slug);
+  const site = { label: live.replace(/^https?:\/\//, ""), href: live };
   return (
     <AppShell
       workspace={access}
@@ -27,9 +32,15 @@ export default async function WorkspaceLayout({
         { key: "tags", label: "Tags", href: `${base}/tags` },
         { key: "collections", label: "Collections", href: `${base}/collections` },
         ...(can(access.role, "audit.read", review) ? [{ key: "audit" as const, label: "Audit log", href: `${base}/audit` }] : []),
+        ...(can(access.role, "settings.manage", review)
+          ? [
+              { key: "appearance" as const, label: "Appearance", href: `${base}/appearance` },
+              { key: "domains" as const, label: "Domains", href: `${base}/domains` },
+            ]
+          : []),
         { key: "settings", label: "Settings", href: `${base}/settings` },
       ]}
-      site={{ label: siteHost(access.slug), href: siteUrl(access.slug) }}
+      site={site}
       newUpdate={
         can(access.role, "update.create", review)
           ? newUpdateAction.bind(null, access.slug)
