@@ -37,12 +37,17 @@ Without it, scheduling still saves; nothing publishes until a job runs. To publi
 curl -X POST localhost:3000/api/dev/scheduler -H 'content-type: application/json' -d '{"now":"2026-12-20T15:01:00Z"}'
 ```
 
+### Custom domains and subdirectory hosting
+Locally, `DOMAINS_DRIVER=local` (the default outside production) accepts any `*.localhost` custom domain, for example `updates.halyard.localhost`, and skips DNS, so the whole flow on the Domains page works offline. Production needs `DOMAINS_DRIVER=vercel` with `VERCEL_API_TOKEN` and `VERCEL_PROJECT_ID`. For a real domain, follow `moult-docs/docs/domain-manual-test.md`.
+
+Subdirectory hosting is set on the same page. The customer forwards `<path>/*` and `/_moult/*` to the site's Moult address; recipes are at `/docs/guides/subdirectory`. Host changes take up to 30 seconds to apply, because Proxy caches host lookups.
+
 ## Checks
 | Command | What it runs |
 |---|---|
 | `pnpm typecheck` | Route type generation, then `tsc` |
 | `pnpm lint` | ESLint, including token and data-access rules |
 | `pnpm test` | Vitest: MDX round-trip corpus, tokens, workflow and role matrix, cross-tenant isolation, publishing services (needs `moult_test`) |
-| `pnpm e2e` | Playwright against the dev server: screenshots, axe, signup-to-live flow, review-to-schedule flow |
-| `pnpm lighthouse` | Production build on port 3100, Lighthouse CI on the seeded public site |
+| `pnpm e2e` | Playwright against the dev server: screenshots, axe, signup-to-live, review-to-schedule, appearance, search, redirects, custom domain and subdirectory flows. `PORT=3001 pnpm e2e` runs it on another port |
+| `pnpm lighthouse` | Production build on port 3100, Lighthouse CI on the seeded public site. Pass `--collect.url=...` to check another site |
 | `pnpm gate:grep` | No TODO, FIXME, placeholder, lorem or mock in `src/` |
