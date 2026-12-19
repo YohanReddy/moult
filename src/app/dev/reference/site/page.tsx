@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
-import { SiteShell } from "@/components/site/site-shell";
+import { SiteFrame } from "@/components/site/site-frame";
+import { DEFAULT_THEME } from "@/lib/theme/schema";
+import { themeStylesheet } from "@/lib/theme/style";
 import { Skeleton } from "@/components/ui/feedback";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/cn";
@@ -97,7 +99,15 @@ function FeedSkeleton() {
 
 export default function SiteFeedReference({ searchParams }: PageProps<"/dev/reference/site">) {
   return (
-    <SiteShell name={workspace.name} homeHref="/dev/reference/site" actions={<ThemeToggle />}>
+    <SiteFrame
+      name={workspace.name}
+      homeHref="/dev/reference/site"
+      theme={DEFAULT_THEME}
+      images={{ logoLight: null, logoDark: null }}
+      stylesheet={themeStylesheet(DEFAULT_THEME)}
+      search={<ThemeToggle />}
+      badgeHref="/"
+    >
       <div className="mx-auto max-w-site px-5 pt-14 pb-20 sm:px-8 sm:pt-20">
         <div className="flex max-w-2xl flex-col gap-3 pb-10">
           <h1 className="font-site-display text-3xl font-medium tracking-tight">What’s new in {workspace.name}</h1>
@@ -107,6 +117,6 @@ export default function SiteFeedReference({ searchParams }: PageProps<"/dev/refe
           <Feed searchParams={searchParams} />
         </Suspense>
       </div>
-    </SiteShell>
+    </SiteFrame>
   );
 }

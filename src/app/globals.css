@@ -75,8 +75,10 @@
   --font-*: initial;
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", monospace;
-  --font-site-display: var(--font-newsreader), ui-serif, Georgia, serif;
-  --font-site-body: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  /* Public sites: the theme stylesheet sets --site-display and --site-body for the chosen
+     pairing. This block is inlined into utilities, so the choice must be a runtime variable. */
+  --font-site-display: var(--site-display, var(--font-newsreader), ui-serif, Georgia, serif);
+  --font-site-body: var(--site-body, var(--font-inter), ui-sans-serif, system-ui, sans-serif);
 
   --text-*: initial;
   --text-xs: 0.75rem;
@@ -305,5 +307,26 @@
     height: 0;
     pointer-events: none;
     color: var(--color-fg-faint);
+  }
+}
+
+/* Public site logos: a separate dark-mode logo swaps in wherever the site is dark. */
+@layer components {
+  .logo-on-dark {
+    display: none;
+  }
+  .dark .logo-on-light {
+    display: none;
+  }
+  .dark .logo-on-dark {
+    display: block;
+  }
+  @media (prefers-color-scheme: dark) {
+    .scheme-system .logo-on-light {
+      display: none;
+    }
+    .scheme-system .logo-on-dark {
+      display: block;
+    }
   }
 }

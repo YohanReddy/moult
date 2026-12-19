@@ -1,40 +1,50 @@
 import type { Metadata } from "next";
-import { SiteShell } from "@/components/site/site-shell";
-import { tenantBaseUrl } from "@/server/site-url";
+import { headers } from "next/headers";
+import { SiteFrame } from "@/components/site/site-frame";
+import { SiteSearch } from "@/components/site/site-search";
+import { env } from "@/lib/env";
 import { loadSite } from "./data";
 
 /*
- * The site shell depends on the tenant (name, color mode), so the layout reads params and the
- * cached tenant before rendering instead of streaming behind a skeleton. Those reads are cache hits,
- * so blocking costs little and avoids a layout shift on every public page. Status codes for unknown
- * pages are decided earlier, in proxy.ts (D19).
+ * The site frame depends on the tenant and its theme, so the layout reads them before rendering
+ * instead of streaming behind a skeleton. Those reads are cache hits, so blocking costs little and
+ * avoids a layout shift on every public page. Status codes and canonical redirects are decided
+ * earlier, in proxy.ts (D19, D35).
  */
 export const instant = false;
 
 export async function generateMetadata({ params }: LayoutProps<"/sites/[tenantKey]">): Promise<Metadata> {
   const { tenantKey } = await params;
-  const { tenant } = await loadSite(tenantKey);
-  const base = tenantBaseUrl(decodeURIComponent(tenantKey));
+  const { tenant, theme, images, absolute } = await loadSite(tenantKey);
+  const siteName = `${tenant.name} Changelog`;
+  const description = theme.seoDescription ?? `New features, improvements and fixes from ${tenant.name}.`;
   return {
-    metadataBase: new URL(base),
-    title: { absolute: `${tenant.name} Changelog`, template: `%s · ${tenant.name} Changelog` },
-    description: `New features, improvements and fixes from ${tenant.name}.`,
-    alternates: { types: { "application/rss+xml": [{ url: "/rss.xml", title: `${tenant.name} Changelog` }] } },
-    openGraph: { siteName: `${tenant.name} Changelog`, type: "website" },
+    metadataBase: new URL(tenant.location.origin),
+    title: { absolute: theme.headline ?? siteName, template: theme.seoTitleTemplate ?? `%s · ${siteName}` },
+    description,
+    alternates: { canonical: absolute("/"), types: { "application/rss+xml": [{ url: absolute("/rss.xml"), title: siteName }] } },
+    openGraph: { siteName, type: "website", url: absolute("/"), images: [{ url: absolute("/og.png"), width: 1200, height: 630 }] },
+    twitter: { card: "summary_large_image" },
+    icons: { icon: [{ url: absolute("/site-icon.png"), type: images.favicon?.mimeType ?? "image/png" }] },
     robots: { index: true, follow: true },
   };
 }
 
-const schemeClass = { light: "", dark: "dark", system: "scheme-system" } as const;
-
 export default async function SiteLayout({ children, params }: LayoutProps<"/sites/[tenantKey]">) {
   const { tenantKey } = await params;
-  const { tenant, colorMode } = await loadSite(tenantKey);
+  const [{ tenant, theme, images, stylesheet, href }, requestHeaders] = await Promise.all([loadSite(tenantKey), headers()]);
   return (
-    <div className={schemeClass[colorMode]}>
-      <SiteShell name={tenant.name} homeHref="/">
-        {children}
-      </SiteShell>
-    </div>
+    <SiteFrame
+      nonce={requestHeaders.get("x-nonce") ?? undefined}
+      name={tenant.name}
+      homeHref={href("/")}
+      theme={theme}
+      images={images}
+      stylesheet={stylesheet}
+      search={<SiteSearch basePath={tenant.location.basePath} />}
+      badgeHref={env.APP_URL}
+    >
+      {children}
+    </SiteFrame>
   );
 }

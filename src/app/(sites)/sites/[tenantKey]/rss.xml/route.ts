@@ -1,24 +1,27 @@
 import { plainText } from "@/lib/mdx";
-import { getSiteFeed, getTenant } from "@/server/services/site";
-import { tenantBaseUrl } from "@/server/site-url";
+import { getFeedEntries, getTenant } from "@/server/services/site";
+import { absoluteUrl } from "@/server/site-url";
 import { escapeXml, xmlResponse } from "../feed-xml";
 
-export async function GET(_request: Request, { params }: RouteContext<"/sites/[tenantKey]/rss.xml">) {
-  const tenantKey = decodeURIComponent((await params).tenantKey);
-  const tenant = await getTenant(tenantKey);
+/** The site's RSS feed, or one product's with ?product=<slug>. */
+export async function GET(request: Request, { params }: RouteContext<"/sites/[tenantKey]/rss.xml">) {
+  const tenant = await getTenant(decodeURIComponent((await params).tenantKey));
   if (!tenant) return new Response("Not found", { status: 404 });
-  const base = tenantBaseUrl(tenantKey);
-  const feed = await getSiteFeed(tenant.id);
-  const items = feed
-    .slice(0, 50)
+  const productSlug = new URL(request.url).searchParams.get("product");
+  const feed = await getFeedEntries(tenant.id, productSlug ? productSlug.slice(0, 100) : null);
+  if (!feed) return new Response("Not found", { status: 404 });
+  const url = (path: string) => absoluteUrl(tenant.location, path);
+  const title = feed.product ? `${tenant.name} Changelog: ${feed.product.name}` : `${tenant.name} Changelog`;
+  const self = url(feed.product ? `/rss.xml?product=${encodeURIComponent(feed.product.slug)}` : "/rss.xml");
+  const items = feed.items
     .map((update) => {
       const description = update.summary || (update.tree ? plainText(update.tree).slice(0, 400) : "");
       return `    <item>
       <title>${escapeXml(update.title)}</title>
-      <link>${base}/${update.slug}</link>
-      <guid isPermaLink="true">${base}/${update.slug}</guid>
-      ${update.publishedAt ? `<pubDate>${update.publishedAt.toUTCString()}</pubDate>` : ""}
-      <category>${escapeXml(update.productName)}</category>
+      <link>${escapeXml(url(`/${update.slug}`))}</link>
+      <guid isPermaLink="true">${escapeXml(url(`/${update.slug}`))}</guid>
+      <pubDate>${update.publishedAt.toUTCString()}</pubDate>
+      <category>${escapeXml(update.productName)}</category>${update.categoryName ? `\n      <category>${escapeXml(update.categoryName)}</category>` : ""}
       <description>${escapeXml(description)}</description>
     </item>`;
     })
@@ -26,11 +29,11 @@ export async function GET(_request: Request, { params }: RouteContext<"/sites/[t
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>${escapeXml(`${tenant.name} Changelog`)}</title>
-    <link>${base}</link>
+    <title>${escapeXml(title)}</title>
+    <link>${escapeXml(url("/"))}</link>
     <description>${escapeXml(`New features, improvements and fixes from ${tenant.name}.`)}</description>
     <language>en</language>
-    <atom:link href="${base}/rss.xml" rel="self" type="application/rss+xml"/>
+    <atom:link href="${escapeXml(self)}" rel="self" type="application/rss+xml"/>
 ${items}
   </channel>
 </rss>

@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { SiteShell } from "@/components/site/site-shell";
+import { SiteFrame } from "@/components/site/site-frame";
+import { DEFAULT_THEME } from "@/lib/theme/schema";
+import { themeStylesheet } from "@/lib/theme/style";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { formatDate, publishedUpdates, workspace } from "../../fixtures";
 import { Blocks } from "../blocks";
@@ -32,7 +34,15 @@ export default async function SiteUpdateReference({ params }: PageProps<"/dev/re
     .slice(0, 2);
 
   return (
-    <SiteShell name={workspace.name} homeHref="/dev/reference/site" actions={<ThemeToggle />}>
+    <SiteFrame
+      name={workspace.name}
+      homeHref="/dev/reference/site"
+      theme={DEFAULT_THEME}
+      images={{ logoLight: null, logoDark: null }}
+      stylesheet={themeStylesheet(DEFAULT_THEME)}
+      search={<ThemeToggle />}
+      badgeHref="/"
+    >
       <article className="mx-auto max-w-prose px-5 pt-10 pb-16 sm:px-0 sm:pt-14">
         <Link
           href="/dev/reference/site"
@@ -102,6 +112,6 @@ export default async function SiteUpdateReference({ params }: PageProps<"/dev/re
           </section>
         ) : null}
       </article>
-    </SiteShell>
+    </SiteFrame>
   );
 }

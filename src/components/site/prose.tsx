@@ -1,7 +1,8 @@
-import { CircleCheck, Info, Link2, OctagonAlert, TriangleAlert } from "lucide-react";
+import { CircleCheck, Info, OctagonAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { CalloutType } from "@/lib/mdx";
 import { cn } from "@/lib/cn";
+import { HeadingAnchor } from "./heading-anchor";
 
 /*
  * Default theme renderings for the allowlisted MDX elements (D1).
@@ -27,13 +28,7 @@ export function Heading({ id, level = 2, children }: { id: string; level?: 2 | 3
   return (
     <Tag id={id} className={cn("group flex scroll-mt-20 items-center gap-2 font-site-display tracking-tight", headingStyles[level])}>
       {children}
-      <a
-        href={`#${id}`}
-        className="rounded-sm text-fg-faint opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg-subtle focus-visible:opacity-100"
-        aria-label="Link to this section"
-      >
-        <Link2 className="size-4" aria-hidden />
-      </a>
+      <HeadingAnchor id={id} />
     </Tag>
   );
 }
