@@ -2,11 +2,11 @@ import { and, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createUser, createWorkspaceFor, resetDatabase } from "@/test/db";
 import { db } from "./db/client";
-import { selectPublishedUpdate, selectPublishedUpdates } from "./db/queries/site";
+import { selectAllPublished, selectPublishedUpdate } from "./db/queries/site";
 import { auditLogs, updates, workspaceMembers } from "./db/schema";
 import { withWorkspace } from "./db/tenant";
 import { AppError } from "./errors";
-import { checkSitePage } from "./services/site-routing";
+import { routeSiteRequest } from "./services/site-routing";
 import {
   createDraft,
   getUpdate,
@@ -155,7 +155,7 @@ describe("row level security backstop", () => {
 
 describe("public reads never leak drafts", () => {
   it("excludes drafts from the feed and from direct lookup", async () => {
-    const feed = await selectPublishedUpdates(wsB.id);
+    const feed = await selectAllPublished(wsB.id, { limit: 500 });
     expect(feed.map((row) => row.title)).toEqual(["Beta launch"]);
     const draftRow = await getUpdate(bob.id, wsB.id, draftB);
     expect(await selectPublishedUpdate(wsB.id, draftRow!.slug)).toBeNull();
@@ -171,22 +171,27 @@ describe("public reads never leak drafts", () => {
 
   it("removes unpublished updates from the site", async () => {
     await transitionUpdate(bob.id, wsB.id, publishedB, { transition: "unpublish" });
-    expect(await selectPublishedUpdates(wsB.id)).toEqual([]);
-    expect(await checkSitePage(wsB.slug, "/beta-launch")).toEqual({ found: false, siteName: "Beta" });
+    expect(await selectAllPublished(wsB.id, { limit: 500 })).toEqual([]);
+    expect(await route(wsB.slug, "/beta-launch")).toEqual({ kind: "not_found", site: "Beta" });
     await transitionUpdate(bob.id, wsB.id, publishedB, { transition: "publish" });
-    expect((await selectPublishedUpdates(wsB.id)).length).toBe(1);
+    expect((await selectAllPublished(wsB.id, { limit: 500 })).length).toBe(1);
   });
 
   it("answers 404 in the proxy for drafts, other tenants' updates and unknown sites", async () => {
     const draftRow = await getUpdate(bob.id, wsB.id, draftB);
-    expect(await checkSitePage(wsB.slug, "/")).toEqual({ found: true });
-    expect(await checkSitePage(wsB.slug, "/beta-launch")).toEqual({ found: true });
-    expect(await checkSitePage(wsB.slug, `/${draftRow!.slug}`)).toEqual({ found: false, siteName: "Beta" });
-    expect(await checkSitePage(wsA.slug, "/beta-launch")).toEqual({ found: false, siteName: "Alpha" });
-    expect(await checkSitePage(wsB.slug, "/beta-launch/extra")).toEqual({ found: false, siteName: "Beta" });
-    expect(await checkSitePage("nobody-here", "/")).toEqual({ found: false, siteName: null });
+    expect(await route(wsB.slug, "/")).toEqual({ kind: "rewrite" });
+    expect(await route(wsB.slug, "/beta-launch")).toEqual({ kind: "rewrite" });
+    expect(await route(wsB.slug, `/${draftRow!.slug}`)).toEqual({ kind: "not_found", site: "Beta" });
+    expect(await route(wsA.slug, "/beta-launch")).toEqual({ kind: "not_found", site: "Alpha" });
+    expect(await route(wsB.slug, "/beta-launch/extra")).toEqual({ kind: "not_found", site: "Beta" });
+    expect(await route("nobody-here", "/")).toEqual({ kind: "not_found", site: null });
   });
 });
+
+async function route(slug: string, pathname: string) {
+  const result = await routeSiteRequest({ tenantKey: slug, host: `${slug}.localhost:3000`, pathname, search: "" });
+  return result.kind === "not_found" ? { kind: result.kind, site: result.site?.name ?? null } : { kind: result.kind };
+}
 
 describe("roles are enforced in services", () => {
   let carol: User;

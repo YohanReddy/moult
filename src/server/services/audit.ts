@@ -3,7 +3,7 @@ import { z } from "zod";
 import { selectAuditPage } from "@/server/db/queries/audit";
 import { authorizeAction } from "./workspaces";
 
-export const AUDIT_AREAS = ["update", "member", "workspace", "product", "category", "tag", "collection"] as const;
+export const AUDIT_AREAS = ["update", "member", "workspace", "product", "category", "tag", "collection", "domain"] as const;
 
 const querySchema = z.object({
   area: z.enum(AUDIT_AREAS).optional().catch(undefined),

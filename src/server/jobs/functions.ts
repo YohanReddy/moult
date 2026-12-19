@@ -1,6 +1,8 @@
 import "server-only";
 import { revalidateTag } from "next/cache";
 import { siteTag } from "@/server/cache-tags";
+import { checkDomain, pollDelay } from "@/server/services/domains";
+import { selectDomainsToRecheck } from "@/server/db/queries/domains";
 import { publishDueUpdates, publishScheduled, purgeTrash } from "@/server/services/scheduler";
 import { inngest } from "./client";
 
@@ -34,4 +36,36 @@ const purgeTrashDaily = inngest.createFunction(
   async ({ step }) => ({ purged: await step.run("purge", () => purgeTrash(new Date())) }),
 );
 
-export const functions = [publishScheduledUpdate, publishDue, purgeTrashDaily];
+/**
+ * Follows a new domain through ownership and DNS setup: checks quickly at first, then hourly.
+ * checkDomain fails the setup after seven days, which ends the loop.
+ */
+const pollNewDomain = inngest.createFunction(
+  { id: "poll-new-domain", triggers: [{ event: "domain/added" }] },
+  async ({ event, step }) => {
+    const { domainId } = event.data as { workspaceId: string; domainId: string };
+    for (let attempt = 0; attempt < 200; attempt++) {
+      await step.sleep(`wait-${attempt}`, pollDelay(attempt));
+      const outcome = await step.run(`check-${attempt}`, () => checkDomain(domainId));
+      if (!outcome) return "removed";
+      if (outcome.siteChanged) invalidateSite(outcome.workspaceId);
+      if (outcome.status !== "pending_ownership" && outcome.status !== "verifying") return outcome.status;
+    }
+    return "gave-up";
+  },
+);
+
+/** Daily: notices live domains that broke or recovered, and finishes setups whose polling stopped. */
+const recheckDomains = inngest.createFunction(
+  { id: "recheck-domains", triggers: [{ cron: "0 4 * * *" }] },
+  async ({ step }) => {
+    const ids = await step.run("list", async () => (await selectDomainsToRecheck()).map((row) => row.id));
+    for (const id of ids) {
+      const outcome = await step.run(`check-${id}`, () => checkDomain(id));
+      if (outcome?.siteChanged) invalidateSite(outcome.workspaceId);
+    }
+    return { checked: ids.length };
+  },
+);
+
+export const functions = [publishScheduledUpdate, publishDue, purgeTrashDaily, pollNewDomain, recheckDomains];

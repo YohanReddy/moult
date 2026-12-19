@@ -1,33 +1,119 @@
 import "server-only";
-import { publishedUpdateExists, selectTenant } from "@/server/db/queries/site";
+import { env } from "@/lib/env";
+import { accentPalette } from "@/lib/tokens/contrast";
+import {
+  publicCollectionExists,
+  publishedUpdateExists,
+  selectProductBySlug,
+  selectRedirectTarget,
+  selectTenant,
+  type Tenant,
+} from "@/server/db/queries/site";
+import { selectThemeRow } from "@/server/db/queries/theme";
+import { siteLocation, sitePath, type SiteLocation } from "@/server/site-url";
 
-/**
- * Request-time existence check for public pages, called from proxy.ts.
+/*
+ * Request-time routing for public sites, called from proxy.ts (D19, D34, D35).
  *
- * With Cache Components the page shell streams with a 200 before rendering reaches notFound(),
- * and Proxy cannot change the status of a rewrite, so a real 404 for an unknown site or an
- * unpublished update is answered directly from Proxy (node_modules/next/dist/docs/app/guides/
- * streaming.md, "Status codes"). `use cache` has no effect in Proxy, so these are small indexed
- * reads, not cached ones (D19).
+ * With Cache Components a page's shell streams with a 200 before rendering reaches notFound(), and
+ * Proxy cannot change the status of a rewrite, so 404s, canonical-host redirects and old-slug
+ * redirects are all decided here first. `use cache` has no effect in Proxy, so host resolution
+ * uses a small in-process cache with a 30 second lifetime. Proxy is bundled apart from Server
+ * Actions and runs on many instances, so nothing can clear it from outside: a changed domain,
+ * subdirectory or workspace address reaches every server within 30 seconds (D34). Page content
+ * comes from the tag-cached site services and changes at once.
  */
 
-/** Paths served by route handlers, which answer their own 404s. */
-const FILE_ROUTES = new Set(["/rss.xml", "/sitemap.xml", "/robots.txt"]);
+const TENANT_TTL_MS = 30_000;
+const MISSING_TTL_MS = 5_000;
+const tenantCache = new Map<string, { tenant: Tenant | null; expires: number }>();
 
-export type SitePageCheck = { found: true } | { found: false; siteName: string | null };
+async function resolveTenant(tenantKey: string) {
+  // Tests change domains and addresses between requests and need every lookup fresh.
+  if (env.NODE_ENV === "test") return selectTenant(tenantKey);
+  const hit = tenantCache.get(tenantKey);
+  if (hit && hit.expires > Date.now()) return hit.tenant;
+  const tenant = await selectTenant(tenantKey);
+  if (tenantCache.size > 5000) tenantCache.clear();
+  tenantCache.set(tenantKey, { tenant, expires: Date.now() + (tenant ? TENANT_TTL_MS : MISSING_TTL_MS) });
+  return tenant;
+}
 
-export async function checkSitePage(tenantKey: string, pathname: string): Promise<SitePageCheck> {
-  if (FILE_ROUTES.has(pathname)) return { found: true };
-  const tenant = await selectTenant(tenantKey.toLowerCase());
-  if (!tenant) return { found: false, siteName: null };
 
-  const segments = pathname.split("/").filter(Boolean);
-  // The site has two page routes: the feed and one update. Anything deeper has no route.
-  if (segments.length === 0) return { found: true };
-  if (segments.length === 1 && (await publishedUpdateExists(tenant.id, decodeURIComponent(segments[0])))) {
-    return { found: true };
+/** Paths answered by route handlers, relative to the site root. They answer their own 404s. */
+const FILE_ROUTES = new Set(["/rss.xml", "/sitemap.xml", "/robots.txt", "/search.json", "/og.png", "/site-icon.png"]);
+
+export type SiteRoute =
+  | { kind: "rewrite"; path: string }
+  | { kind: "redirect"; location: string }
+  | { kind: "not_found"; site: NotFoundSite | null };
+
+export type NotFoundSite = { name: string; homeHref: string; accent: string | null; accentFg: string | null };
+
+const withoutPort = (host: string) => host.split(":")[0];
+
+function stripBasePath(pathname: string, basePath: string) {
+  if (!basePath) return pathname;
+  if (pathname === basePath) return "/";
+  return pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : null;
+}
+
+function locationUrl(location: SiteLocation, path: string, search: string) {
+  return `${location.origin}${sitePath(location.basePath, path)}${search}`;
+}
+
+async function notFound(tenant: Tenant, location: SiteLocation): Promise<SiteRoute> {
+  const theme = await selectThemeRow(tenant.id);
+  const accent = theme?.accentColor && /^#[0-9a-f]{6}$/.test(theme.accentColor) ? theme.accentColor : null;
+  const palette = accent ? accentPalette(accent, "light") : null;
+  return {
+    kind: "not_found",
+    site: { name: tenant.name, homeHref: location.basePath || "/", accent: palette?.accentText ?? null, accentFg: palette?.accentFg ?? null },
+  };
+}
+
+/**
+ * Decides what a public request gets: the page (rewritten to /sites/<key>/...), a 308 to the
+ * canonical address or to a renamed slug, or a 404.
+ */
+export async function routeSiteRequest(input: { tenantKey: string; host: string; pathname: string; search: string }): Promise<SiteRoute> {
+  const tenant = await resolveTenant(input.tenantKey.toLowerCase());
+  if (!tenant) return { kind: "not_found", site: null };
+  const location = siteLocation(tenant);
+
+  // Canonical address: a site with subdirectory hosting is served only under its base path; a site
+  // with a custom domain only on that domain. Everything else moves there with a 308.
+  const relative = stripBasePath(input.pathname, location.basePath);
+  if (relative === null) return { kind: "redirect", location: locationUrl(location, input.pathname, input.search) };
+  if (location.host && withoutPort(input.host) !== withoutPort(location.host)) return { kind: "redirect", location: locationUrl(location, relative, input.search) };
+
+  const rewrite = (path: string): SiteRoute => ({ kind: "rewrite", path: `/sites/${input.tenantKey}${path === "/" ? "" : path}` });
+  if (relative === "/favicon.ico") return rewrite("/site-icon.png");
+
+  const params = new URLSearchParams(input.search);
+  const product = params.get("product");
+  if ((relative === "/" || relative === "/rss.xml") && product && !(await selectProductBySlug(tenant.id, product))) {
+    const renamed = await selectRedirectTarget(tenant.id, "product", product);
+    if (renamed) {
+      params.set("product", renamed);
+      return { kind: "redirect", location: locationUrl(location, relative, `?${params}`) };
+    }
+    // An unknown filter is not an error: the feed shows that nothing matches.
   }
-  return { found: false, siteName: tenant.name };
+
+  if (relative === "/" || FILE_ROUTES.has(relative)) return rewrite(relative);
+
+  const segments = relative.split("/").filter(Boolean).map(decodeURIComponent);
+  if (segments.length === 2 && segments[0] === "collections") {
+    return (await publicCollectionExists(tenant.id, segments[1])) ? rewrite(relative) : notFound(tenant, location);
+  }
+  const isImage = segments.length === 2 && segments[1] === "og.png";
+  if (segments.length === 1 || isImage) {
+    if (await publishedUpdateExists(tenant.id, segments[0])) return rewrite(relative);
+    const renamed = await selectRedirectTarget(tenant.id, "update", segments[0]);
+    if (renamed) return { kind: "redirect", location: locationUrl(location, `/${encodeURIComponent(renamed)}${isImage ? "/og.png" : ""}`, input.search) };
+  }
+  return notFound(tenant, location);
 }
 
 function escapeHtml(value: string) {
@@ -35,13 +121,14 @@ function escapeHtml(value: string) {
 }
 
 /**
- * The 404 page sent from Proxy. Self-contained (no app CSS is reachable from here), so it uses
- * system colors and fonts, which also follow the visitor's light or dark preference.
+ * The 404 page sent from Proxy, in the site's accent. Self-contained (no app CSS is reachable from
+ * here), so it uses system fonts and colors, which also follow the visitor's light or dark setting.
  */
-export function notFoundHtml(siteName: string | null) {
-  const title = siteName ? `Page not found · ${escapeHtml(siteName)} Changelog` : "Changelog not found";
-  const body = siteName
-    ? `<h1>This page isn’t here</h1><p>The update may have been moved or unpublished.</p><p><a href="/">See all ${escapeHtml(siteName)} updates</a></p>`
+export function notFoundHtml(site: NotFoundSite | null, nonce: string) {
+  const title = site ? `Page not found · ${escapeHtml(site.name)} Changelog` : "Changelog not found";
+  const body = site
+    ? `<p class="code">404</p><h1>This page isn’t here</h1><p>The update may have been moved or unpublished, or the address has a typo.</p><p><a class="button" href="${escapeHtml(site.homeHref)}">See all ${escapeHtml(site.name)} updates</a></p>`
     : `<h1>No changelog lives here</h1><p>Check the address and try again.</p>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:Canvas;color:CanvasText}main{max-width:32rem;padding:2rem;text-align:center}h1{font-size:1.5rem;margin:0 0 .5rem}p{margin:.5rem 0;opacity:.8}a{color:LinkText}</style></head><body><main>${body}</main></body></html>`;
+  const accent = site?.accent ? `--accent:${site.accent};--accent-fg:${site.accentFg};` : "--accent:LinkText;--accent-fg:Canvas;";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><style nonce="${nonce}">:root{color-scheme:light dark;${accent}}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:Canvas;color:CanvasText}main{max-width:32rem;padding:2rem;text-align:center}h1{font-size:1.5rem;margin:0 0 .5rem}p{margin:.75rem 0;opacity:.85}.code{font-size:.875rem;opacity:.6}.button{display:inline-block;margin-top:.5rem;padding:.5rem .875rem;border-radius:6px;background:var(--accent);color:var(--accent-fg);text-decoration:none;font-weight:500}@media (prefers-color-scheme:dark){.button{background:LinkText;color:Canvas}}</style></head><body><main>${body}</main></body></html>`;
 }

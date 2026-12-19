@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createUser, createWorkspaceFor, resetDatabase } from "@/test/db";
 import { db } from "./db/client";
-import { publishedUpdateExists, selectPublishedUpdate, selectPublishedUpdates } from "./db/queries/site";
+import { publishedUpdateExists, selectAllPublished, selectPublishedUpdate } from "./db/queries/site";
 import { workspaceMembers, workspaces } from "./db/schema";
 import { AppError } from "./errors";
 import { sentInTests } from "./jobs/dispatch";
@@ -312,7 +312,7 @@ describe("public visibility", () => {
     const inReview = await readyDraft(owner, "Waiting");
     await transitionUpdate(owner.id, ws.id, inReview.id, { transition: "submit" });
 
-    const feed = (await selectPublishedUpdates(ws.id)).map((row) => row.slug);
+    const feed = (await selectAllPublished(ws.id, { limit: 500 })).map((row) => row.slug);
     expect(feed).toContain(visible.slug);
     for (const excluded of [archived, trashed, unpublished, hidden, draft, inReview]) {
       expect(feed).not.toContain(excluded.slug);
