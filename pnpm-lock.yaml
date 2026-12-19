@@ -59,6 +59,9 @@ importers:
       next:
         specifier: 16.5.3
         version: 16.5.3(@babel/core@7.29.20)(@opentelemetry/api@1.10.0)(@playwright/test@1.66.0)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      postcss:
+        specifier: ^8.5.35
+        version: 8.5.35
       postgres:
         specifier: ^4.3.0
         version: 4.3.0

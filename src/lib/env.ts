@@ -28,6 +28,12 @@ const schema = z
     STORAGE_DRIVER: z.enum(["local"]).default("local"),
     // Signs upload and download URLs for the local driver.
     STORAGE_SIGNING_SECRET: z.string().min(32, "STORAGE_SIGNING_SECRET must be at least 32 characters"),
+    // Custom domains. "vercel" adds domains to the Vercel project that serves the sites through the
+    // Vercel REST API. "local" serves *.localhost domains only, for development and tests.
+    DOMAINS_DRIVER: z.enum(["vercel", "local"]).default("local"),
+    VERCEL_API_TOKEN: optional,
+    VERCEL_PROJECT_ID: optional,
+    VERCEL_TEAM_ID: optional,
     GITHUB_CLIENT_ID: optional,
     GITHUB_CLIENT_SECRET: optional,
     GOOGLE_CLIENT_ID: optional,
@@ -39,6 +45,12 @@ const schema = z
     }
     if (env.NODE_ENV === "production" && (!env.INNGEST_EVENT_KEY || !env.INNGEST_SIGNING_KEY)) {
       ctx.addIssue({ code: "custom", path: ["INNGEST_SIGNING_KEY"], message: "INNGEST_EVENT_KEY and INNGEST_SIGNING_KEY are required in production" });
+    }
+    if (env.DOMAINS_DRIVER === "vercel" && (!env.VERCEL_API_TOKEN || !env.VERCEL_PROJECT_ID)) {
+      ctx.addIssue({ code: "custom", path: ["VERCEL_API_TOKEN"], message: "VERCEL_API_TOKEN and VERCEL_PROJECT_ID are required when DOMAINS_DRIVER=vercel" });
+    }
+    if (env.DOMAINS_DRIVER === "local" && env.NODE_ENV === "production") {
+      ctx.addIssue({ code: "custom", path: ["DOMAINS_DRIVER"], message: "The local domains driver is for development and tests only" });
     }
     if (env.EMAIL_TRANSPORT === "outbox" && env.NODE_ENV === "production") {
       ctx.addIssue({ code: "custom", path: ["EMAIL_TRANSPORT"], message: "The outbox transport is for development and tests only" });

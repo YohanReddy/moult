@@ -40,6 +40,7 @@
     "mdast-util-mdx-jsx": "^3.2.2",
     "monaco-editor": "^0.58.0",
     "next": "16.5.3",
+    "postcss": "^8.5.35",
     "postgres": "^4.3.0",
     "radix-ui": "^1.9.0",
     "react": "19.3.1",
