@@ -99,6 +99,10 @@ export const workspaces = pgTable("workspaces", {
   timezone: text("timezone").notNull().default("UTC"),
   // When on, editors submit for review and only admins and owners publish or schedule.
   requireReview: boolean("require_review").notNull().default(false),
+  // Subdirectory hosting (D35): the customer proxies <canonicalOrigin><basePath>/* to the subdomain.
+  // Both set together, or neither.
+  basePath: text("base_path"),
+  canonicalOrigin: text("canonical_origin"),
   ...timestamps,
 });
 
@@ -320,33 +324,94 @@ export const updateRevisions = pgTable(
     // "autosave" snapshots, "publish" snapshots, or "restore" when an older revision was restored.
     reason: text("reason").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // Public search reads published revisions only, so unpublished edits can never match (D33).
+    search: tsvector("search").generatedAlwaysAs(
+      sql`setweight(to_tsvector('english'::regconfig, coalesce(title, '')), 'A') || setweight(to_tsvector('english'::regconfig, coalesce(summary, '')), 'B') || setweight(to_tsvector('english'::regconfig, coalesce(content_mdx, '')), 'C')`,
+    ),
   },
-  (t) => [index("update_revisions_update_idx").on(t.updateId, t.createdAt)],
+  (t) => [index("update_revisions_update_idx").on(t.updateId, t.createdAt), index("update_revisions_search_idx").using("gin", t.search)],
 );
 
 export const domainStatusEnum = pgEnum("domain_status", ["pending_ownership", "verifying", "active", "misconfigured", "failed"]);
 
 // Custom domains (Phase 3). Hostnames are globally unique, so this table has no RLS: the
 // proxy resolves a host before any workspace is known. Access goes through the domain service.
-export const domains = pgTable("domains", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  workspaceId: uuid("workspace_id")
-    .notNull()
-    .references(() => workspaces.id, { onDelete: "cascade" }),
-  hostname: text("hostname").notNull().unique(),
-  status: domainStatusEnum("status").notNull().default("pending_ownership"),
-  ...timestamps,
-});
+export const domains = pgTable(
+  "domains",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    hostname: text("hostname").notNull().unique(),
+    status: domainStatusEnum("status").notNull().default("pending_ownership"),
+    // Ownership proof: a TXT record at _moult-verify.<hostname> with this value.
+    verificationToken: text("verification_token").notNull(),
+    ownershipVerifiedAt: timestamp("ownership_verified_at", { withTimezone: true }),
+    // DNS records the customer must create, as returned by the hosting provider.
+    dnsRecords: jsonb("dns_records").$type<{ type: string; name: string; value: string }[]>().notNull().default([]),
+    lastError: text("last_error"),
+    checkAttempts: integer("check_attempts").notNull().default(0),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    // Unverified claims and setups that never complete are given up after seven days.
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    activatedAt: timestamp("activated_at", { withTimezone: true }),
+    misconfiguredNotifiedAt: timestamp("misconfigured_notified_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("domains_workspace_idx").on(t.workspaceId)],
+);
 
 export const colorModeEnum = pgEnum("color_mode", ["light", "dark", "system"]);
 
+export type ThemeLink = { label: string; url: string };
+export type ThemeSocial = Partial<Record<"x" | "github" | "linkedin" | "youtube" | "discord" | "mastodon" | "bluesky", string>>;
+
+// One row per workspace. Every field is validated by the theme schema in src/lib/theme before it is
+// written, and again when it is read for rendering.
 export const themes = pgTable("themes", {
   workspaceId: uuid("workspace_id")
     .primaryKey()
     .references(() => workspaces.id, { onDelete: "cascade" }),
   colorMode: colorModeEnum("color_mode").notNull().default("light"),
+  // A hex color chosen by the customer, or null for the Moult default accent.
+  accentColor: text("accent_color"),
+  font: text("font").notNull().default("editorial"),
+  logoLightAssetId: uuid("logo_light_asset_id"),
+  logoDarkAssetId: uuid("logo_dark_asset_id"),
+  faviconAssetId: uuid("favicon_asset_id"),
+  ogImageAssetId: uuid("og_image_asset_id"),
+  headline: text("headline"),
+  tagline: text("tagline"),
+  navLinks: jsonb("nav_links").$type<ThemeLink[]>().notNull().default([]),
+  footerText: text("footer_text"),
+  footerLinks: jsonb("footer_links").$type<ThemeLink[]>().notNull().default([]),
+  socialLinks: jsonb("social_links").$type<ThemeSocial>().notNull().default({}),
+  seoTitleTemplate: text("seo_title_template"),
+  seoDescription: text("seo_description"),
+  // Sanitized on save (src/lib/theme/css.ts) and scoped to the theme root.
+  customCss: text("custom_css").notNull().default(""),
   ...timestamps,
 });
+
+export const redirectKindEnum = pgEnum("redirect_kind", ["update", "product"]);
+
+// Old public slugs. When an update or product slug changes, the old slug is kept here and public
+// requests for it are redirected (308) to the current slug of the target.
+export const slugRedirects = pgTable(
+  "slug_redirects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    kind: redirectKindEnum("kind").notNull(),
+    fromSlug: text("from_slug").notNull(),
+    targetId: uuid("target_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("slug_redirects_from_idx").on(t.workspaceId, t.kind, t.fromSlug), index("slug_redirects_target_idx").on(t.targetId)],
+);
 
 export const assets = pgTable(
   "assets",

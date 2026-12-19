@@ -29,6 +29,20 @@
       "when": 1797614791276,
       "tag": "0003_phase2_rls_and_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797655098624,
+      "tag": "0004_phase3_public_infrastructure",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797655492860,
+      "tag": "0005_public_search",
+      "breakpoints": true
     }
   ]
 }

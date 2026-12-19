@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import type { Transaction } from "../client";
 import { assets, categories, collections, collectionUpdates, products, tags, updates, updateTags } from "../schema";
+import { recordSlugChange } from "./redirects";
 import { withWorkspace } from "../tenant";
 import { appendAudit } from "./workspaces";
 
@@ -63,11 +64,15 @@ export async function insertProduct(ctx: Ctx, actorId: string, values: ProductVa
 
 export async function updateProductRow(ctx: Ctx, actorId: string, id: string, values: ProductValues) {
   return withWorkspace(ctx, async (tx) => {
+    const [before] = await tx.select({ slug: products.slug }).from(products).where(and(eq(products.workspaceId, ctx.workspaceId), eq(products.id, id)));
     const [row] = await tx
       .update(products)
       .set(values)
       .where(and(eq(products.workspaceId, ctx.workspaceId), eq(products.id, id)))
       .returning({ id: products.id });
+    if (row && before && before.slug !== values.slug) {
+      await recordSlugChange(tx, { workspaceId: ctx.workspaceId, kind: "product", targetId: id, from: before.slug, to: values.slug });
+    }
     if (row) await appendAudit(tx, { workspaceId: ctx.workspaceId, actorId, action: "product.updated", targetType: "product", targetId: id, metadata: { name: values.name } });
     return row ?? null;
   });

@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, sql, type SQL 
 import type { UpdateStatus } from "@/lib/workflow";
 import type { Transaction } from "../client";
 import { categories, products, tags, updateRevisions, updates, updateTags, users } from "../schema";
+import { recordSlugChange } from "./redirects";
 import { withWorkspace } from "../tenant";
 import { appendAudit } from "./workspaces";
 
@@ -234,12 +235,20 @@ async function upsertTags(tx: Transaction, workspaceId: string, list: { name: st
 export async function writeDraft(ctx: Ctx, actorId: string, id: string, values: DraftValues, tagList: { name: string; slug: string }[]) {
   return withWorkspace(ctx, async (tx) => {
     const { tags, ...columns } = values;
+    const [before] = await tx
+      .select({ slug: updates.slug, publishedAt: updates.publishedAt })
+      .from(updates)
+      .where(and(eq(updates.workspaceId, ctx.workspaceId), eq(updates.id, id)));
     const [row] = await tx
       .update(updates)
       .set(columns)
       .where(and(eq(updates.workspaceId, ctx.workspaceId), eq(updates.id, id), isNull(updates.deletedAt)))
       .returning({ id: updates.id, updatedAt: updates.updatedAt });
     if (!row) return null;
+    // Only an update that has been public has links worth keeping.
+    if (before?.publishedAt && before.slug !== values.slug) {
+      await recordSlugChange(tx, { workspaceId: ctx.workspaceId, kind: "update", targetId: id, from: before.slug, to: values.slug });
+    }
 
     const tagIds = await upsertTags(tx, ctx.workspaceId, tagList);
     await tx.delete(updateTags).where(and(eq(updateTags.workspaceId, ctx.workspaceId), eq(updateTags.updateId, id)));

@@ -1,0 +1,2 @@
+ALTER TABLE "update_revisions" ADD COLUMN "search" "tsvector" GENERATED ALWAYS AS (setweight(to_tsvector('english'::regconfig, coalesce(title, '')), 'A') || setweight(to_tsvector('english'::regconfig, coalesce(summary, '')), 'B') || setweight(to_tsvector('english'::regconfig, coalesce(content_mdx, '')), 'C')) STORED;--> statement-breakpoint
+CREATE INDEX "update_revisions_search_idx" ON "update_revisions" USING gin ("search");
