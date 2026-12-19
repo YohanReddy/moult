@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { capture as captureAt, emailLink, settle } from "./helpers";
+import { capture as captureAt, emailLink, settle, siteOriginFor } from "./helpers";
 
 /*
  * Phase 1 vertical slice, end to end against the dev server and its database:
@@ -13,7 +13,7 @@ const email = `e2e-${run}@example.test`;
 const password = `e2e-password-${run}`;
 const workspaceName = `Ferry ${run}`;
 const slug = `ferry-${run}`;
-const siteOrigin = `http://${slug}.localhost:3000`;
+const siteOrigin = siteOriginFor(slug);
 
 test.describe.configure({ mode: "serial" });
 
@@ -127,7 +127,7 @@ test("drafts and unknown addresses stay private", async () => {
   expect((await page.request.get(`${siteOrigin}/${draftSlug}`)).status()).toBe(404);
   expect(await (await page.request.get(`${siteOrigin}/rss.xml`)).text()).not.toContain("Secret roadmap item");
   expect(await (await page.request.get(`${siteOrigin}/sitemap.xml`)).text()).not.toContain(draftSlug);
-  expect((await page.request.get(`http://nobody-${run}.localhost:3000/`)).status()).toBe(404);
+  expect((await page.request.get(`${siteOriginFor(`nobody-${run}`)}/`)).status()).toBe(404);
   expect((await page.request.get(`/sites/${slug}`)).status()).toBe(404);
 });
 

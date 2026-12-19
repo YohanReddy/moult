@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { capture as captureAt, emailLink, expectAccessible, settle, signUp } from "./helpers";
+import { capture as captureAt, emailLink, expectAccessible, settle, signUp, siteOriginFor } from "./helpers";
 
 /*
  * Phase 2 review workflow, end to end with two people: an owner turns on review and invites an
@@ -15,7 +15,7 @@ const ownerEmail = `owner-${run}@example.test`;
 const editorEmail = `editor-${run}@example.test`;
 const workspaceName = `Pier ${run}`;
 const slug = `pier-${run}`;
-const siteOrigin = `http://${slug}.localhost:3000`;
+const siteOrigin = siteOriginFor(slug);
 const title = "Usage-based billing";
 const note = "Say which plans get usage pricing first.";
 

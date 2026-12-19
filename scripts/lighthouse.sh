@@ -12,5 +12,7 @@ export EMAIL_TRANSPORT=resend
 export RESEND_API_KEY=unused-public-pages-send-no-email
 export INNGEST_EVENT_KEY=unused-public-pages-send-no-events
 export INNGEST_SIGNING_KEY=signkey-prod-unused-public-pages-send-no-events
+# Public pages never add domains; the build only needs a valid domains driver.
+export DOMAINS_DRIVER=vercel VERCEL_API_TOKEN=unused-public-pages-add-no-domains VERCEL_PROJECT_ID=unused
 pnpm build
 pnpm exec lhci autorun "$@"

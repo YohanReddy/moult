@@ -5,10 +5,15 @@ import path from "node:path";
 
 const outbox = path.join(process.cwd(), ".data/outbox");
 
+/** The dev server's port (playwright.config.ts starts it there). Sites are <slug>.localhost:<port>. */
+export const PORT = Number(process.env.PORT ?? 3000);
+export const siteOriginFor = (slug: string) => `http://${slug}.localhost:${PORT}`;
+
 /** Waits for the page to be quiet, hides the dev overlay and waits for fonts, so screenshots are stable. */
 export async function settle(target: Page) {
   await target.waitForLoadState("networkidle");
-  await target.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+  // Set through the DOM, not a style tag: public pages run under a nonce CSP that refuses injected styles.
+  await target.evaluate(() => document.querySelectorAll("nextjs-portal").forEach((el) => (el as HTMLElement).style.setProperty("display", "none", "important")));
   await target.evaluate(() => document.fonts.ready);
 }
 
@@ -49,8 +54,17 @@ export async function signUp(page: Page, name: string, email: string, password: 
   await page.getByLabel("Name").fill(name);
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
+  const inbox = page.getByRole("heading", { name: "Check your inbox" });
+  const limited = page.getByText("Too many requests");
+  // Parallel workers all sign up from one address, and Better Auth limits sign-ups per address
+  // over a short window. Wait it out and try again, as a person would.
+  for (let attempt = 0; ; attempt++) {
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(inbox.or(limited)).toBeVisible();
+    if (await inbox.isVisible()) break;
+    expect(attempt, "sign-up stayed rate limited").toBeLessThan(3);
+    await page.waitForTimeout(11_000);
+  }
   await page.goto(await emailLink(email, /(http:\/\/\S+verify-email\S+)/));
   await expect(page).toHaveURL(/\/app\/new$/);
 }

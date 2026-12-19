@@ -36,7 +36,8 @@ const dataAccessRules = {
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  { files: ["src/**/*.{ts,tsx}"], ignores: ["src/lib/tokens/**"], rules: tokenRules },
+  // Theme tests feed customer-chosen accent colors through the theme code; those are data, not styling.
+  { files: ["src/**/*.{ts,tsx}"], ignores: ["src/lib/tokens/**", "src/lib/theme/*.test.ts"], rules: tokenRules },
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/server/db/**", "src/test/**", "src/**/*.test.ts"],

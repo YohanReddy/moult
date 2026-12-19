@@ -4,7 +4,8 @@
 # Radix's data-[placeholder] state, and Tiptap's is-editor-empty hint class.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-hits=$(grep -rnEi "TODO|FIXME|placeholder|lorem|mock" src \
+# Whole words only, so words like "Mastodon" or "hammock" don't trip it.
+hits=$(grep -rnEiw "TODO|FIXME|placeholder|lorem|mock|mocks|mocked" src \
   --include='*.ts' --include='*.tsx' --include='*.css' --include='*.mdx' \
   --exclude='*.test.ts' --exclude-dir=test \
   | grep -vE 'placeholder="|placeholder=\{|::placeholder|placeholder:|data-\[placeholder\]' || true)
