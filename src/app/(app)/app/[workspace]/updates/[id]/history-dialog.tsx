@@ -16,7 +16,7 @@ export type Revision = { id: string; reason: string; title: string; authorName: 
 type Snapshot = { title: string; summary: string; contentMdx: string };
 type Comparison = { title: { from: string; to: string }; summary: { from: string; to: string }; lines: DiffLine[] };
 
-const reasonLabels: Record<string, string> = { autosave: "Autosaved", publish: "Published", restore: "Restored", duplicate: "Duplicated" };
+const reasonLabels: Record<string, string> = { autosave: "Autosaved", publish: "Published", restore: "Restored", duplicate: "Duplicated", import: "Imported" };
 const CURRENT = "current";
 
 /** Lines within this distance of a change stay visible; longer unchanged runs collapse. */

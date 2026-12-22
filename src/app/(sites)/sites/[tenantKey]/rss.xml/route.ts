@@ -1,4 +1,4 @@
-import { plainText } from "@/lib/mdx";
+import { plainText } from "@moult/mdx";
 import { getFeedEntries, getTenant } from "@/server/services/site";
 import { absoluteUrl } from "@/server/site-url";
 import { escapeXml, xmlResponse } from "../feed-xml";

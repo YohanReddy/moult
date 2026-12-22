@@ -25,7 +25,7 @@ import { Field, FieldError, FieldHint, Input, Label } from "@/components/ui/fiel
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
-import { CALLOUT_TYPES, type CalloutType } from "@/lib/mdx";
+import { CALLOUT_TYPES, type CalloutType } from "@moult/mdx";
 import { editorExtensions } from "./extensions";
 
 const LINK_PATTERN = /^(https?:\/\/|mailto:|\/(?!\/)|#)/i;

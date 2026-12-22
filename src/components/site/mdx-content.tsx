@@ -1,6 +1,6 @@
 import type { PhrasingContent, Root, RootContent } from "mdast";
 import type { ReactNode } from "react";
-import { calloutTypeOf, plainText } from "@/lib/mdx";
+import { calloutTypeOf, plainText } from "@moult/mdx";
 import { slugify } from "@/lib/slug";
 import {
   Blockquote,

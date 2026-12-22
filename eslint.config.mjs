@@ -50,7 +50,9 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-unused-vars": ["warn", { ignoreRestSiblings: true }],
     },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "test-results/**", "playwright-report/**"]),
+  // The CLI writes whole HTML documents itself; Next.js never renders them.
+  { files: ["packages/cli/**"], rules: { "@next/next/no-head-element": "off", "@next/next/no-css-tags": "off" } },
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "test-results/**", "playwright-report/**", "packages/cli/dist/**"]),
 ]);
 
 export default eslintConfig;

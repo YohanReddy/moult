@@ -352,3 +352,20 @@ export function plainText(tree: Root | RootContent): string {
   }
   return "";
 }
+
+/** Every image in a tree, in order. */
+function images(node: Root | RootContent, out: Extract<RootContent, { type: "image" }>[] = []) {
+  if (node.type === "image") out.push(node);
+  if ("children" in node) for (const child of node.children) images(child as RootContent, out);
+  return out;
+}
+
+export const imageUrls = (tree: Root) => images(tree).map((image) => image.url);
+
+/** Canonical MDX with every image URL passed through `map`. Used to bundle images with exported files. */
+export function mapImageUrls(source: string, map: (url: string) => string): string {
+  const parsed = parseMdx(source);
+  if (!parsed.ok) return source;
+  for (const image of images(parsed.tree)) image.url = map(image.url);
+  return stringifyMdx(parsed.tree);
+}

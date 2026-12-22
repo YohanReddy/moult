@@ -2,7 +2,7 @@ import { mergeAttributes, Node } from "@tiptap/core";
 import Code from "@tiptap/extension-code";
 import Image from "@tiptap/extension-image";
 import StarterKit from "@tiptap/starter-kit";
-import { CALLOUT_TYPES, type CalloutType } from "@/lib/mdx";
+import { CALLOUT_TYPES, type CalloutType } from "@moult/mdx";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {

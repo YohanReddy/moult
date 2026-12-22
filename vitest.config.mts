@@ -14,7 +14,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "packages/*/src/**/*.test.ts"],
     // Database suites share one test database, so files run one at a time.
     fileParallelism: false,
     env: { NODE_ENV: "test" },

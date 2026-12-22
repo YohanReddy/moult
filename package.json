@@ -1,5 +1,5 @@
 {
-  "name": "moult",
+  "name": "@moult/app",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -18,12 +18,15 @@
     "db:seed": "tsx --conditions=react-server --env-file=.env src/server/db/seed.ts",
     "dev:up": "docker compose up -d --wait && pnpm db:migrate && pnpm db:migrate:test",
     "dev:down": "docker compose down",
-    "jobs:dev": "npx --yes inngest-cli@1 dev -u http://localhost:3000/api/inngest",
+    "jobs:dev": "npx --yes inngest-cli@1 dev -u http://localhost:${PORT:-3000}/api/inngest",
     "lighthouse": "scripts/lighthouse.sh",
-    "gate:grep": "scripts/grep-gate.sh"
+    "gate:grep": "scripts/grep-gate.sh",
+    "cli:build": "pnpm --filter @moult/cli build"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
+    "@moult/mdx": "workspace:*",
+    "@react-email/render": "2.3.2",
     "@tiptap/core": "^3.35.2",
     "@tiptap/extension-code": "3.35.2",
     "@tiptap/extension-image": "^3.35.2",
@@ -31,13 +34,15 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "better-auth": "^1.7.30",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "drizzle-orm": "^0.45.4",
+    "fflate": "^0.8.4",
     "inngest": "^4.28.0",
     "lucide-react": "^1.94.0",
-    "mdast-util-mdx-jsx": "^3.2.2",
     "monaco-editor": "^0.58.0",
     "next": "16.5.3",
     "postcss": "^8.5.35",
@@ -45,13 +50,9 @@
     "radix-ui": "^1.9.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "remark-mdx": "^3.1.1",
-    "remark-parse": "^11.0.0",
-    "remark-stringify": "^11.0.0",
     "server-only": "^0.0.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
-    "unified": "^11.0.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {

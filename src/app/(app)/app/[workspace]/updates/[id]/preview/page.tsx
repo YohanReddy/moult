@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SiteFrame } from "@/components/site/site-frame";
 import { UpdateArticle } from "@/components/site/update-views";
-import { parseMdx } from "@/lib/mdx";
+import { parseMdx } from "@moult/mdx";
 import { requireWorkspace } from "@/server/auth/session";
 import { getSiteTheme } from "@/server/services/site";
 import { getUpdate } from "@/server/services/updates";

@@ -1,6 +1,6 @@
 import { CircleCheck, Info, OctagonAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
-import type { CalloutType } from "@/lib/mdx";
+import type { CalloutType } from "@moult/mdx";
 import { cn } from "@/lib/cn";
 import { HeadingAnchor } from "./heading-anchor";
 

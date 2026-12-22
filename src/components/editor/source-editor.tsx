@@ -4,7 +4,7 @@ import MonacoEditor, { loader, type Monaco } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/feedback";
-import type { MdxIssue } from "@/lib/mdx";
+import type { MdxIssue } from "@moult/mdx";
 
 let monacoReady: Promise<void> | null = null;
 
