@@ -6,6 +6,8 @@ import { can, type Action } from "@/lib/permissions";
 import { scopeFor, type Scope } from "@/lib/scopes";
 import { assignableRoles, atLeast, ROLES, type Role } from "@/lib/roles";
 import { slugify, workspaceSlugProblem } from "@/lib/slug";
+import { assertWithinPlan } from "@/server/billing/entitlements";
+import type { PlanId } from "@/server/billing/plans";
 import type { Actor } from "@/server/actor";
 import { AppError } from "@/server/errors";
 import { sendEmail } from "@/server/email";
@@ -30,11 +32,11 @@ import {
   workspaceSlugTaken,
 } from "@/server/db/queries/workspaces";
 
-export type WorkspaceAccess = { id: string; name: string; slug: string; role: Role; requireReview: boolean; timezone: string };
+export type WorkspaceAccess = { id: string; name: string; slug: string; role: Role; requireReview: boolean; timezone: string; plan: PlanId; /** Past the plan's member limit, so a viewer for now. */ overLimit: boolean };
 
 /** Membership check used by every workspace-scoped service. Never trusts a role passed by the caller. */
 export async function authorize(userId: string, workspaceId: string, minimum: Role): Promise<Role> {
-  const role = await findMemberRole(workspaceId, userId);
+  const role = (await findAccessContext(workspaceId, userId))?.role;
   if (!role) throw new AppError("not_found", "Workspace not found.");
   if (!atLeast(role, minimum)) throw new AppError("forbidden", "Your role does not allow this.");
   return role;
@@ -214,6 +216,7 @@ export async function inviteMember(userId: string, workspaceId: string, input: z
   if (members.some((member) => member.email.toLowerCase() === email)) {
     throw new AppError("conflict", "That person is already a member.", "email");
   }
+  await assertWithinPlan("invite_member", workspaceId);
   const workspace = await findMembership(userId, { id: workspaceId });
   const token = randomBytes(32).toString("base64url");
   try {
@@ -259,6 +262,7 @@ export async function acceptInvitation(user: { id: string; email: string; emailV
   if (user.email.toLowerCase() !== invitation.email.toLowerCase()) {
     throw new AppError("forbidden", `This invitation was sent to ${invitation.email}. Sign in with that address to accept it.`);
   }
+  if (!(await findMemberRole(invitation.workspaceId, user.id))) await assertWithinPlan("join_workspace", invitation.workspaceId);
   await acceptInvitationRow(invitation.id, invitation.workspaceId, user.id, invitation.role);
   return invitation.workspaceSlug;
 }

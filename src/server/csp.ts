@@ -14,7 +14,7 @@ export function newNonce() {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64");
 }
 
-export function siteCsp(nonce: string, opts: { framedByApp?: boolean } = {}) {
+export function siteCsp(nonce: string, opts: { framedByApp?: boolean; host?: string } = {}) {
   return [
     "default-src 'self'",
     // React uses eval for error overlays in development only.
@@ -23,7 +23,8 @@ export function siteCsp(nonce: string, opts: { framedByApp?: boolean } = {}) {
     // Uploaded logos and content images are served from the app host. Content may embed https images.
     `img-src 'self' data: blob: https: ${appOrigin}`,
     "font-src 'self'",
-    `connect-src 'self'${dev ? " ws: wss:" : ""}`,
+    // The host that rendered the page, which is not the page's own under subdirectory hosting.
+    `connect-src 'self'${opts.host ? ` ${new URL(env.APP_URL).protocol}//${opts.host}` : ""}${dev ? " ws: wss:" : ""}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

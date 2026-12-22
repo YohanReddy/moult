@@ -3,6 +3,7 @@ import { purgeGithubEvents } from "@/server/db/queries/github";
 import { z } from "zod";
 import { TEST_EVENT, WEBHOOK_EVENTS } from "@/lib/webhook-events";
 import type { Actor } from "@/server/actor";
+import { assertWithinPlan } from "@/server/billing/entitlements";
 import { selectDomainContacts } from "@/server/db/queries/domains";
 import {
   claimDelivery,
@@ -89,6 +90,7 @@ export async function getEndpoint(actor: Actor, workspaceId: string, id: string)
 /** Returns the signing secret, which is shown this once. */
 export async function createEndpoint(actor: Actor, workspaceId: string, input: EndpointInput) {
   await authorizeAction(actor, workspaceId, "webhooks.manage");
+  await assertWithinPlan("webhooks", workspaceId);
   const values = parse(endpointSchema, input);
   const secret = newSigningSecret();
   const row = await insertEndpoint({ workspaceId }, actor, { ...values, secret: encryptSecret(secret) }, MAX_ENDPOINTS);
@@ -98,6 +100,7 @@ export async function createEndpoint(actor: Actor, workspaceId: string, input: E
 
 export async function updateEndpoint(actor: Actor, workspaceId: string, id: string, input: Partial<EndpointInput>) {
   await authorizeAction(actor, workspaceId, "webhooks.manage");
+  await assertWithinPlan("webhooks", workspaceId);
   // Defaults must not sneak into a partial change, so only the keys that were sent are applied.
   const values = parse(endpointSchema.partial(), input);
   const sent = Object.fromEntries(Object.entries(values).filter(([key]) => input[key as keyof EndpointInput] !== undefined));
@@ -112,6 +115,7 @@ export async function deleteEndpoint(actor: Actor, workspaceId: string, id: stri
 /** Issues a new secret. The old one keeps signing alongside it for a day, so nothing is missed. */
 export async function rotateSecret(actor: Actor, workspaceId: string, id: string, now = new Date()) {
   await authorizeAction(actor, workspaceId, "webhooks.manage");
+  await assertWithinPlan("webhooks", workspaceId);
   const secret = newSigningSecret();
   const row = isUuid(id) ? await rotateEndpointSecret({ workspaceId }, actor, id, encryptSecret(secret), new Date(now.getTime() + ROTATION_OVERLAP_MS)) : null;
   if (!row) throw new AppError("not_found", "Webhook endpoint not found.");
@@ -136,6 +140,7 @@ export async function sendTestEvent(actor: Actor, workspaceId: string, endpointI
   const endpoint = await getEndpoint(actor, workspaceId, endpointId);
   if (!endpoint) throw new AppError("not_found", "Webhook endpoint not found.");
   if (!endpoint.enabled) throw new AppError("invalid", "Turn the endpoint on before sending a test event.");
+  await assertWithinPlan("webhooks", workspaceId);
   await limitSends(workspaceId);
   const payload = { type: TEST_EVENT, timestamp: now.toISOString(), data: { message: "This is a test event from Moult." } };
   const { id } = await insertDelivery({ workspaceId }, endpoint.id, TEST_EVENT, payload, now);
@@ -145,6 +150,7 @@ export async function sendTestEvent(actor: Actor, workspaceId: string, endpointI
 /** Sends a finished delivery again, with the same id and payload. Retries follow the usual schedule. */
 export async function redeliver(actor: Actor, workspaceId: string, deliveryId: string, now = new Date()) {
   await authorizeAction(actor, workspaceId, "webhooks.manage");
+  await assertWithinPlan("webhooks", workspaceId);
   await limitSends(workspaceId);
   if (!isUuid(deliveryId) || !(await requeueDelivery({ workspaceId }, deliveryId, now))) throw new AppError("not_found", "This delivery does not exist or is still being sent.");
   const outcome = await attemptDelivery(workspaceId, deliveryId, now);

@@ -1,8 +1,10 @@
 import "server-only";
+import { env } from "@/lib/env";
 import { sanitizeCustomCss } from "@/lib/theme/css";
 import { DEFAULT_THEME, themeSchema, type Theme, type ThemeInput } from "@/lib/theme/schema";
 import { themeStylesheet } from "@/lib/theme/style";
 import { selectAssetsByIds, selectThemeRow, upsertThemeRow, type ThemeRow } from "@/server/db/queries/theme";
+import { assertWithinPlan, getEntitlements } from "@/server/billing/entitlements";
 import { AppError } from "@/server/errors";
 import { publicUrl } from "@/server/storage";
 import { authorizeAction } from "./workspaces";
@@ -43,11 +45,15 @@ export async function resolveThemeImages(workspaceId: string, theme: Theme): Pro
   return { logoLight: image("logoLight"), logoDark: image("logoDark"), favicon: image("favicon"), ogImage: image("ogImage") };
 }
 
+/** Where the Moult badge links, or null when it is hidden, which only some plans can do. */
+export const badgeHref = (theme: Pick<Theme, "showBadge">, mayHide: boolean) => (theme.showBadge || !mayHide ? env.APP_URL : null);
+
 /** For the appearance page. Owners and admins only. */
 export async function getThemeSettings(userId: string, workspaceId: string) {
   await authorizeAction(userId, workspaceId, "settings.manage");
   const theme = themeFromRow(await selectThemeRow(workspaceId));
-  return { theme, images: await resolveThemeImages(workspaceId, theme) };
+  const { features } = await getEntitlements(workspaceId);
+  return { theme, mayHideBadge: features.hideBadge, images: await resolveThemeImages(workspaceId, theme) };
 }
 
 /** Parses and checks a theme without saving it: the save path and the live preview share this. */
@@ -72,6 +78,8 @@ export async function validateTheme(workspaceId: string, input: ThemeInput): Pro
 export async function saveTheme(userId: string, workspaceId: string, input: ThemeInput) {
   await authorizeAction(userId, workspaceId, "settings.manage");
   const theme = await validateTheme(workspaceId, input);
+  // A choice made on Pro is kept for its return; it only cannot be made on Free.
+  if (!theme.showBadge && themeFromRow(await selectThemeRow(workspaceId)).showBadge) await assertWithinPlan("hideBadge", workspaceId);
   await upsertThemeRow(workspaceId, userId, theme);
   return theme;
 }

@@ -1,6 +1,6 @@
 import type { MdxIssue } from "@moult/mdx";
 
-export type ErrorCode = "unauthenticated" | "forbidden" | "not_found" | "conflict" | "invalid";
+export type ErrorCode = "unauthenticated" | "forbidden" | "not_found" | "conflict" | "invalid" | "rate_limited";
 
 /** An error whose message is safe to show to the user. */
 export class AppError extends Error {

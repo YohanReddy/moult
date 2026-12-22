@@ -18,6 +18,7 @@ import {
   upsertInstallation,
 } from "@/server/db/queries/github";
 import { insertDraft } from "@/server/db/queries/updates";
+import { assertWithinPlan, getEntitlements } from "@/server/billing/entitlements";
 import { AppError } from "@/server/errors";
 import { authorizeUrl, exchangeCode, githubApp, installUrl, listUserInstallations, listUserRepositories } from "@/server/github/client";
 import { decryptSecret, encryptSecret } from "@/server/secrets";
@@ -66,12 +67,14 @@ type Workspace = { id: string; slug: string };
 /** Where to send someone to install the app on an account. */
 export async function startInstall(userId: string, workspace: Workspace) {
   await authorizeAction(userId, workspace.id, "github.manage");
+  await assertWithinPlan("github", workspace.id);
   return installUrl(requireApp(), seal({ workspaceId: workspace.id, workspaceSlug: workspace.slug, userId }).token);
 }
 
 /** Where to send someone to confirm who they are: after installing, or to refresh the repository list. */
 export async function startSignIn(userId: string, workspace: Workspace, installationId?: number) {
   await authorizeAction(userId, workspace.id, "github.manage");
+  await assertWithinPlan("github", workspace.id);
   const { token, verifier } = seal({ workspaceId: workspace.id, workspaceSlug: workspace.slug, userId, installationId });
   return authorizeUrl(requireApp(), token, verifier);
 }
@@ -83,6 +86,7 @@ export async function startSignIn(userId: string, workspace: Workspace, installa
 export async function finishSignIn(state: State, code: string, fetcher: typeof fetch = fetch): Promise<"connected" | "none" | "several" | "taken"> {
   const { workspaceId, userId } = state;
   await authorizeAction(userId, workspaceId, "github.manage");
+  await assertWithinPlan("github", workspaceId);
   const app = requireApp();
   const token = await exchangeCode(app, code, state.verifier, fetcher);
   const accessible = await listUserInstallations(app, token, fetcher);
@@ -122,6 +126,7 @@ export type FollowInput = z.input<typeof followSchema>;
 /** Follows a repository, or changes how it is followed. */
 export async function followRepository(userId: string, workspaceId: string, input: FollowInput) {
   await authorizeAction(userId, workspaceId, "github.manage");
+  await assertWithinPlan("github", workspaceId);
   const parsed = followSchema.safeParse(input);
   if (!parsed.success) throw new AppError("invalid", parsed.error.issues[0].message);
   const { installationId, repositoryId, ...following } = parsed.data;
@@ -164,7 +169,7 @@ type Outcome = "drafted" | "handled" | "ignored" | "duplicate";
 
 async function draftFrom(kind: "release" | "pull_request", installationId: number, repository: z.output<typeof repositorySchema>, draft: Omit<Parameters<typeof insertDraft>[2], "slug" | "productId">): Promise<Outcome> {
   const installation = await selectInstallation(installationId);
-  if (!installation) return "ignored";
+  if (!installation || !(await getEntitlements(installation.workspaceId)).features.github) return "ignored";
   const ctx = { workspaceId: installation.workspaceId };
   const followed = await selectEventRepository(ctx, installation.id, { id: repository.id, fullName: repository.full_name });
   if (!followed || !(kind === "release" ? followed.onRelease : followed.onPullRequest)) return "ignored";

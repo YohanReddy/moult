@@ -21,6 +21,14 @@ const policies = {
   email_link_failure: { limit: 30, windowMs: 60_000 },
   /** Calls to the Resend webhook receiver that fail verification, per address. */
   resend_webhook_failure: { limit: 30, windowMs: 60_000 },
+  /** Calls to the Dodo webhook receiver that fail verification, per address. */
+  dodo_webhook_failure: { limit: 30, windowMs: 60_000 },
+  /** Visits reported by public sites and the widget, per address. Many people can share one. */
+  collect: { limit: 300, windowMs: 60_000 },
+  /** AI suggestions, per workspace. Each one costs money. */
+  ai: { limit: 60, windowMs: 60 * 60_000 },
+  /** Checks for similar updates that need the provider, per workspace. Autosave starts them, so more than suggestions. */
+  ai_similar: { limit: 300, windowMs: 60 * 60_000 },
   /** Test emails from the editor, per person. */
   test_email: { limit: 10, windowMs: 10 * 60_000 },
 } as const satisfies Record<string, { limit: number; windowMs: number }>;

@@ -95,6 +95,7 @@ export const themeSchema = z.object({
     .nullable(),
   seoDescription: optionalText(160, "The description"),
   customCss: z.string(),
+  showBadge: z.boolean(),
 });
 
 export type ThemeInput = z.input<typeof themeSchema>;
@@ -117,6 +118,7 @@ export const DEFAULT_THEME: Theme = {
   seoTitleTemplate: null,
   seoDescription: null,
   customCss: "",
+  showBadge: true,
 };
 
 /** The page title for the site, following the template when there is one. */

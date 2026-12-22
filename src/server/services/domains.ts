@@ -18,6 +18,7 @@ import { isUniqueViolation } from "@/server/db/queries/workspaces";
 import { domainAdapters, DomainHostError, type DnsRecord } from "@/server/domains/adapters";
 import { normalizeHostname, ownershipRecordName } from "@/server/domains/hostname";
 import { sendEmail } from "@/server/email";
+import { assertWithinPlan } from "@/server/billing/entitlements";
 import { AppError } from "@/server/errors";
 import { authorizeAction } from "./workspaces";
 
@@ -78,6 +79,7 @@ export async function addDomain(userId: string, workspaceId: string, input: stri
 
   const existing = await selectWorkspaceDomains(workspaceId);
   if (existing.some((row) => row.hostname === result.hostname)) throw new AppError("conflict", "This domain is already added.", "hostname");
+  if (!existing.length) await assertWithinPlan("add_domain", workspaceId);
   if (existing.length >= MAX_DOMAINS) {
     throw new AppError("conflict", `Remove ${existing[0].hostname} before adding another domain. A site has one custom domain.`, "hostname");
   }

@@ -1,6 +1,8 @@
 import "server-only";
 import { revalidateTag } from "next/cache";
 import { siteTag } from "@/server/cache-tags";
+import { rollUpAnalytics } from "@/server/services/analytics";
+import { endLapsedPlans } from "@/server/services/billing";
 import { checkDomain, pollDelay } from "@/server/services/domains";
 import { selectDomainsToRecheck } from "@/server/db/queries/domains";
 import { publishDueUpdates, publishScheduled, purgeTrash } from "@/server/services/scheduler";
@@ -126,4 +128,16 @@ const recheckDomains = inngest.createFunction(
   },
 );
 
-export const functions = [publishScheduledUpdate, publishDue, purgeTrashDaily, pollNewDomain, recheckDomains, deliverWebhook, sweepWebhooks, purgeLogsDaily, sendUpdateEmail, continueEmailSends, purgeSubscribersDaily];
+/** Ends plans whose grace period or paid period ran out, and refreshes their sites. */
+const endPlans = inngest.createFunction({ id: "end-lapsed-plans", triggers: [{ cron: "*/15 * * * *" }], concurrency: 1 }, async ({ step }) => {
+  const changed = await step.run("end", () => endLapsedPlans());
+  changed.forEach(invalidateSite);
+  return { ended: changed.length };
+});
+
+/** Hourly rather than once at midnight, so a missed run is made up for within the hour (D57). */
+const rollUp = inngest.createFunction({ id: "roll-up-analytics", triggers: [{ cron: "10 * * * *" }], concurrency: 1 }, async ({ step }) => ({
+  workspaces: await step.run("roll-up", () => rollUpAnalytics()),
+}));
+
+export const functions = [rollUp, endPlans, publishScheduledUpdate, publishDue, purgeTrashDaily, pollNewDomain, recheckDomains, deliverWebhook, sweepWebhooks, purgeLogsDaily, sendUpdateEmail, continueEmailSends, purgeSubscribersDaily];

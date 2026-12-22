@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { ApiKeyActor } from "@/server/actor";
+import { assertWithinPlan } from "@/server/billing/entitlements";
 import { claimIdempotencyKey, completeIdempotencyKey, releaseIdempotencyKey } from "@/server/db/queries/api-keys";
 import { AppError, ContentError } from "@/server/errors";
 import { clientAddress, peekRateLimit, rateLimit, type LimitResult } from "@/server/ratelimit";
@@ -145,6 +146,9 @@ export async function handleApiRequest(request: Request, invalidateSite: (worksp
     const limit = await rateLimit("api", actor.apiKeyId);
     if (!limit.ok) throw tooMany(limit);
     headers = { ...headers, ...limitHeaders(limit) };
+
+    // Keys outlive a downgrade, but do nothing until the workspace is on Pro again.
+    await assertWithinPlan("api", actor.workspaceId);
 
     const url = new URL(request.url);
     const { operation, params } = route(request.method, url.pathname);

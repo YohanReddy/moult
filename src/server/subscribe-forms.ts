@@ -5,7 +5,7 @@ import { clientAddress, peekRateLimit, rateLimit } from "@/server/ratelimit";
 import { readBody } from "@/server/read-body";
 import { keyedHash } from "@/server/secrets";
 import { getSubscribeInfo, getTenant, type SiteTenant } from "@/server/services/site";
-import { confirmSubscription, requestSubscription, savePreferences, subscribeSchema, unsubscribe, type LinkProblem } from "@/server/services/subscriptions";
+import { confirmSubscription, hasRoomForSubscribers, requestSubscription, savePreferences, subscribeSchema, unsubscribe, type LinkProblem } from "@/server/services/subscriptions";
 import { absoluteUrl } from "@/server/site-url";
 
 /*
@@ -46,6 +46,7 @@ async function readForm(request: Request): Promise<{ values: Record<string, unkn
 const messages = {
   sent: "Check your inbox. We sent you a link to confirm your subscription.",
   invalid: "Enter a valid email address.",
+  full: "This list isn’t taking new subscribers right now.",
   limited: "Too many attempts. Try again in a little while.",
 } as const;
 export type SubscribeState = keyof typeof messages;
@@ -65,6 +66,8 @@ export async function handleSubscribe(request: Request, context: Params) {
   const { email, products, source, website } = parsed.data;
   // A bot filled in the field people cannot see. Let it think it worked.
   if (website) return answer("sent", 202);
+  // The same for every address, so it says nothing about who is subscribed.
+  if (!(await hasRoomForSubscribers(tenant.id))) return answer("full", 409);
   if (!(await rateLimit("subscribe_email", keyedHash("subscribe-limit", `${tenant.id}:${email}`))).ok) return answer("limited", 429);
   after(async () => {
     try {

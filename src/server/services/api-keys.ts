@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { SCOPES, type Scope } from "@/lib/scopes";
 import type { ApiKeyActor } from "@/server/actor";
+import { assertWithinPlan } from "@/server/billing/entitlements";
 import { findApiKeyByHash, insertApiKey, revokeApiKeyRow, selectApiKeys, touchApiKey } from "@/server/db/queries/api-keys";
 import { AppError } from "@/server/errors";
 import { authorizeAction, hashToken } from "./workspaces";
@@ -26,6 +27,7 @@ export async function createApiKey(userId: string, workspaceId: string, input: A
   await authorizeAction(userId, workspaceId, "api_keys.manage");
   const parsed = createSchema.safeParse(input);
   if (!parsed.success) throw new AppError("invalid", parsed.error.issues[0].message, String(parsed.error.issues[0].path[0]));
+  await assertWithinPlan("api", workspaceId);
   const { name, scopes, expires } = parsed.data;
   const key = `${PREFIX}${randomBytes(32).toString("base64url")}`;
   const row = await insertApiKey({ workspaceId }, userId, {

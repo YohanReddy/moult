@@ -42,3 +42,6 @@ export const statusLabels: Record<UpdateStatus, string> = {
   published: "Published",
   archived: "Archived",
 };
+
+/** Allowed in a product that is read-only: these only take things back. */
+export const TAKES_DOWN: readonly Transition[] = ["unpublish", "unschedule", "withdraw", "archive"];

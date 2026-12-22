@@ -7,6 +7,7 @@ import { PALETTE } from "@/lib/palette";
 import { contentSlugProblem } from "@/lib/slug";
 import { addToCollection, insertCategory, insertCollection, insertProduct, selectCategories, selectCollection, selectCollections, selectProducts } from "@/server/db/queries/taxonomy";
 import { auditTransfer, selectMemberIdsByEmail, selectUpdatesBySlug, selectUpdatesForExport, selectWorkspaceName, writeImportedUpdate } from "@/server/db/queries/transfer";
+import { assertProductWritable, assertWithinPlan } from "@/server/billing/entitlements";
 import { AppError } from "@/server/errors";
 import { dispatch } from "@/server/jobs/dispatch";
 import { createUploadUrl, deleteObject, publicUrl, readObject } from "@/server/storage";
@@ -333,6 +334,9 @@ export async function applyImport(userId: string, workspaceId: string, stagingKe
   const ctx = { workspaceId };
   const { archive, planned, report, products, categories, collections, members } = await plan(workspaceId, await readStaged(workspaceId, stagingKey), conflict, now);
 
+  if (report.newProducts.length) await assertWithinPlan("create_product", workspaceId, report.newProducts.length);
+  const used = new Set(planned.map((entry) => entry.file.product));
+  for (const row of products) if (used.has(row.slug)) await assertProductWritable(workspaceId, row.id);
   const productIds = new Map(products.map((row) => [row.slug, row.id]));
   for (const slug of report.newProducts) {
     const details = archive.manifest?.products.find((row) => row.slug === slug) ?? { name: titleFromSlug(slug).slice(0, 60), slug, description: "", accentColor: null, visibility: "public" as const };

@@ -4,6 +4,8 @@ import { PALETTE } from "@/lib/palette";
 import { contentSlugProblem, slugify } from "@/lib/slug";
 import type { Actor } from "@/server/actor";
 import { AppError } from "@/server/errors";
+import { assertProductWritable, assertWithinPlan } from "@/server/billing/entitlements";
+import { selectLockedProductIds } from "@/server/db/queries/billing";
 import { selectAsset } from "@/server/db/queries/assets";
 import { isUniqueViolation } from "@/server/db/queries/workspaces";
 import {
@@ -81,8 +83,9 @@ export type ProductInput = z.input<typeof productSchema>;
 
 export async function listProducts(actor: Actor, workspaceId: string) {
   await authorizeAction(actor, workspaceId, "products.read");
-  const rows = await selectProducts({ workspaceId });
-  return rows.map(({ logoKey, ...row }) => ({ ...row, logoUrl: logoKey ? publicUrl(logoKey) : null }));
+  const [rows, locked] = await Promise.all([selectProducts({ workspaceId }), selectLockedProductIds(workspaceId)]);
+  /* `locked`: past the plan's limit, so read-only. */
+  return rows.map(({ logoKey, ...row }) => ({ ...row, locked: locked.includes(row.id), logoUrl: logoKey ? publicUrl(logoKey) : null }));
 }
 
 async function checkLogo(workspaceId: string, logoAssetId: string | null) {
@@ -93,6 +96,7 @@ export async function createProduct(actor: Actor, workspaceId: string, input: Pr
   await authorizeAction(actor, workspaceId, "products.manage");
   const values = parse(productSchema, input);
   await checkLogo(workspaceId, values.logoAssetId);
+  await assertWithinPlan("create_product", workspaceId);
   return unique(() => insertProduct({ workspaceId }, actor, values), "Another product already uses this slug.");
 }
 
@@ -100,6 +104,7 @@ export async function updateProduct(actor: Actor, workspaceId: string, productId
   await authorizeAction(actor, workspaceId, "products.manage");
   const values = parse(productSchema, input);
   await checkLogo(workspaceId, values.logoAssetId);
+  await assertProductWritable(workspaceId, productId);
   const row = isUuid(productId) ? await unique(() => updateProductRow({ workspaceId }, actor, productId, values), "Another product already uses this slug.") : null;
   if (!row) throw new AppError("not_found", "Product not found.");
 }
@@ -109,6 +114,7 @@ export async function archiveProduct(actor: Actor, workspaceId: string, productI
   const state = isUuid(productId) ? await selectProductState({ workspaceId }, productId) : null;
   if (!state) throw new AppError("not_found", "Product not found.");
   if (state.isDefault) throw new AppError("invalid", "Make another product the default before archiving this one.");
+  if (!archived && state.archivedAt) await assertWithinPlan("create_product", workspaceId);
   await setProductArchived({ workspaceId }, actor, productId, archived);
 }
 

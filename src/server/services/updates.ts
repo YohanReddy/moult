@@ -3,8 +3,9 @@ import { z } from "zod";
 import { diffLines } from "@/lib/diff";
 import { canonicalizeMdx, type MdxIssue } from "@moult/mdx";
 import { contentSlugProblem, slugify } from "@/lib/slug";
-import { isLive, nextStatus, statusLabels, TRANSITIONS, UPDATE_STATUSES, type Transition } from "@/lib/workflow";
+import { isLive, nextStatus, statusLabels, TAKES_DOWN, TRANSITIONS, UPDATE_STATUSES, type Transition } from "@/lib/workflow";
 import type { Actor } from "@/server/actor";
+import { assertProductWritable } from "@/server/billing/entitlements";
 import { AppError, ContentError } from "@/server/errors";
 import { dispatch } from "@/server/jobs/dispatch";
 import { findMemberRole, isUniqueViolation } from "@/server/db/queries/workspaces";
@@ -191,6 +192,8 @@ async function checkDraft(workspaceId: string, input: DraftInput, updateId?: str
     if (current?.authorId !== values.authorId) throw new AppError("invalid", "The author must be a member.", "authorId");
   }
 
+  // Only where it is going counts, so an update can always leave a read-only product.
+  await assertProductWritable(workspaceId, values.productId);
   return { values, tagList: dedupeTags(values.tags) };
 }
 
@@ -240,6 +243,7 @@ export async function transitionUpdate(actor: Actor, workspaceId: string, update
   const to = nextStatus(state.status, transition);
   if (!to) throw new AppError("invalid", `A ${statusLabels[state.status].toLowerCase()} update cannot be changed this way.`);
 
+  if (!TAKES_DOWN.includes(transition)) await assertProductWritable(workspaceId, state.productId);
   if (transition === "request_changes" && !note) throw new AppError("invalid", "Say what needs to change.", "note");
   if (to === "published" || to === "scheduled") assertPublishable(state);
 
@@ -281,6 +285,7 @@ export async function duplicateUpdate(actor: Actor, workspaceId: string, updateI
   await authorizeAction(actor, workspaceId, "update.duplicate");
   const source = isUuid(updateId) ? await selectUpdate({ workspaceId }, updateId) : null;
   if (!source || source.deletedAt) throw new AppError("not_found", "Update not found.");
+  await assertProductWritable(workspaceId, source.productId);
   const copy = await duplicateRow({ workspaceId }, actor, updateId, draftSlug(`${source.title} copy`));
   if (!copy) throw new AppError("not_found", "Update not found.");
   return copy;
@@ -324,6 +329,7 @@ export async function bulkUpdate(actor: Actor, workspaceId: string, input: BulkI
     assertCan(access, "update.edit");
     const targets = await selectUpdateFieldTargets({ workspaceId }, op.type === "set_product" ? { productId: op.productId } : { categoryId: op.categoryId });
     if (op.type === "set_product" && (!targets.product || targets.product.archivedAt)) throw new AppError("invalid", "Choose an active product.");
+    if (op.type === "set_product") await assertProductWritable(workspaceId, op.productId);
     if (op.type === "set_category" && op.categoryId && !targets.category) throw new AppError("invalid", "Choose a category.");
   }
   if (op.type === "add_tag" || op.type === "remove_tag") {
@@ -352,6 +358,7 @@ export async function bulkUpdate(actor: Actor, workspaceId: string, input: BulkI
         const result = await trashUpdate(actor, workspaceId, id);
         siteChanged ||= result.siteChanged;
       } else {
+        if (op.type !== "set_product") await assertProductWritable(workspaceId, state.productId);
         const change =
           op.type === "set_product"
             ? { productId: op.productId }
@@ -402,6 +409,8 @@ export async function compareRevisions(actor: Actor, workspaceId: string, update
 export async function restoreRevision(actor: Actor, workspaceId: string, updateId: string, revisionId: string) {
   await authorizeAction(actor, workspaceId, "update.edit");
   if (!isUuid(updateId) || !isUuid(revisionId)) throw new AppError("not_found", "Revision not found.");
+  const [state] = await selectUpdateState({ workspaceId }, [updateId]);
+  if (state) await assertProductWritable(workspaceId, state.productId);
   const values = await restoreRevisionRow({ workspaceId }, actor, updateId, revisionId);
   if (!values) throw new AppError("not_found", "Revision not found.");
   return values;

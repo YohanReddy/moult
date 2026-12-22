@@ -18,6 +18,8 @@ import { selectAllWorkspaceIds } from "@/server/db/queries/workspaces";
 import { sendEmail, senderAddress } from "@/server/email";
 import { renderAlreadySubscribedEmail, renderConfirmEmail, type EmailBrand } from "@/server/email/templates";
 import { CONFIRM_TTL_MS, readEmailToken, signEmailToken } from "@/server/email/tokens";
+import { assertWithinPlan } from "@/server/billing/entitlements";
+import { AppError } from "@/server/errors";
 import { keyedHash } from "@/server/secrets";
 import { absoluteUrl, siteLocation } from "@/server/site-url";
 import { trackingAvailable } from "./email-settings";
@@ -72,6 +74,17 @@ export const subscribeSchema = z.object({
   website: z.string().max(1000).default(""),
 });
 
+/** Whether the plan covers one more subscriber. Readers are told the list is closed, not why. */
+export async function hasRoomForSubscribers(workspaceId: string) {
+  try {
+    await assertWithinPlan("add_subscriber", workspaceId);
+    return true;
+  } catch (error) {
+    if (error instanceof AppError) return false;
+    throw error;
+  }
+}
+
 /** Keeps only products people may choose. Null, meaning everything, also covers products added later. */
 function productChoice(chosen: string[], available: { id: string }[]): ProductChoice {
   const valid = available.filter((product) => chosen.includes(product.id)).map((product) => product.id);
@@ -119,7 +132,7 @@ export function subscriberLinks(url: (path: string) => string, token: string) {
 
 /* ------------------------------------------------------------------ Links */
 
-export type LinkProblem = "invalid" | "expired" | "gone" | "test";
+export type LinkProblem = "invalid" | "expired" | "gone" | "full" | "test";
 
 /** Everything the confirmation page needs. Opening it changes nothing: mail scanners open links too. */
 export async function openConfirmLink(workspaceId: string, raw: string | undefined): Promise<{ problem: LinkProblem } | { problem?: undefined; info: SubscribeInfo; email: string; active: boolean; products: string[]; manageToken: string }> {
@@ -145,6 +158,8 @@ export async function confirmSubscription(workspaceId: string, raw: string | und
   if (typeof token === "string" || token.k !== "confirm") return "invalid";
   const info = await loadSubscribeInfo(workspaceId);
   if (!info) return "gone";
+  const subscription = await selectSubscription({ workspaceId }, token.s);
+  if (subscription?.status !== "active" && !(await hasRoomForSubscribers(workspaceId))) return "full";
   const consent: Consent = {
     ipHash: keyedHash(`consent-ip:${workspaceId}`, address),
     source: token.from,

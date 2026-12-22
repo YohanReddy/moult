@@ -1,7 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { z } from "zod";
-import { env } from "@/lib/env";
 import { parseMdx, plainText } from "@moult/mdx";
 import { prefixTsQuery, searchTerms, snippet } from "@/lib/site-search";
 import { widgetColors } from "@/lib/tokens/widget";
@@ -23,10 +22,11 @@ import {
   selectTenant,
   type FeedCursor,
 } from "@/server/db/queries/site";
+import { getEntitlements } from "@/server/billing/entitlements";
 import { siteTag, tenantTag } from "@/server/cache-tags";
 import { absoluteUrl, siteLocation } from "@/server/site-url";
 import { loadSubscribeInfo } from "./subscriptions";
-import { resolveThemeImages, themeFromRow } from "./theme";
+import { badgeHref, resolveThemeImages, themeFromRow } from "./theme";
 
 /**
  * Public site data, cached with "use cache" and invalidated by tag whenever a workspace publishes,
@@ -36,9 +36,13 @@ import { resolveThemeImages, themeFromRow } from "./theme";
 export async function getTenant(tenantKey: string) {
   "use cache";
   cacheTag(tenantTag(tenantKey));
-  cacheLife("hours");
   const tenant = await selectTenant(tenantKey.toLowerCase());
-  if (!tenant) return null;
+  if (!tenant) {
+    // Short: a paused domain comes back when its workspace upgrades, which only clears siteTag.
+    cacheLife("minutes");
+    return null;
+  }
+  cacheLife("hours");
   cacheTag(siteTag(tenant.id));
   return { ...tenant, location: siteLocation(tenant) };
 }
@@ -55,8 +59,9 @@ export async function getSiteTheme(workspaceId: string) {
   "use cache";
   cacheTag(siteTag(workspaceId));
   cacheLife("hours");
-  const theme = themeFromRow(await selectThemeRow(workspaceId));
-  return { theme, images: await resolveThemeImages(workspaceId, theme), stylesheet: themeStylesheet(theme) };
+  const [row, { features }] = await Promise.all([selectThemeRow(workspaceId), getEntitlements(workspaceId)]);
+  const theme = themeFromRow(row);
+  return { theme, badgeHref: badgeHref(theme, features.hideBadge), images: await resolveThemeImages(workspaceId, theme), stylesheet: themeStylesheet(theme) };
 }
 
 export async function getSiteFilters(workspaceId: string) {
@@ -74,15 +79,16 @@ export async function getWidgetData(tenant: SiteTenant, productSlug?: string) {
   cacheTag(siteTag(tenant.id));
   cacheLife("hours");
   const product = productSlug ? await selectProductBySlug(tenant.id, productSlug) : null;
-  const [page, theme, info] = await Promise.all([
+  const [page, theme, info, { features }] = await Promise.all([
     productSlug && !product ? { items: [] } : selectFeedPage(tenant.id, { productId: product?.id, limit: WIDGET_ITEMS }),
     selectThemeRow(tenant.id),
     loadSubscribeInfo(tenant.id),
+    getEntitlements(tenant.id),
   ]);
-  const { accentColor, colorMode } = themeFromRow(theme);
+  const { accentColor, colorMode, showBadge } = themeFromRow(theme);
   const url = (path: string) => absoluteUrl(tenant.location, path);
   return {
-    site: { name: tenant.name, url: url("/"), badgeUrl: env.APP_URL },
+    site: { name: tenant.name, url: url("/"), badgeUrl: badgeHref({ showBadge }, features.hideBadge) },
     theme: { mode: colorMode, light: widgetColors(accentColor, "light"), dark: widgetColors(accentColor, "dark") },
     updates: page.items.map((update) => ({
       id: update.id,

@@ -15,6 +15,8 @@ const labels: Record<string, string> = {
   "update.purged": "permanently deleted an update from trash",
   "update.duplicated": "duplicated an update",
   "update.revision_restored": "restored an earlier version of an update",
+  "update.suggestion_applied": "applied an AI suggestion to an update",
+  "ai.settings_changed": "changed AI settings",
   "member.invited": "invited a member",
   "member.invitation_revoked": "revoked an invitation",
   "member.joined": "joined the workspace",
@@ -62,6 +64,8 @@ const labels: Record<string, string> = {
   "subscriber.removed": "removed a subscriber",
   "subscriber.exported": "exported subscribers",
   "email.settings_changed": "changed email settings",
+  "billing.upgraded": "upgraded to Pro",
+  "billing.lapsed": "moved to the Free plan",
   "content.exported": "exported content",
   "content.imported": "imported content",
 };
@@ -84,5 +88,6 @@ export const auditAreaLabels: Record<string, string> = {
   github: "GitHub",
   subscriber: "Subscribers",
   email: "Email",
+  billing: "Billing",
   content: "Import and export",
 };

@@ -18,6 +18,7 @@ export type Action =
   | "categories.read"
   | "tags.read"
   | "collections.read"
+  | "analytics.read"
   | "subscribers.read"
   | "subscribers.manage"
   | "tags.manage"
@@ -25,6 +26,7 @@ export type Action =
   | "products.manage"
   | "categories.manage"
   | "settings.manage"
+  | "ai.use"
   | "members.manage"
   | "audit.read"
   | "api_keys.manage"
@@ -38,7 +40,7 @@ export type PermissionContext = {
   live?: boolean;
 };
 
-const READS: readonly Action[] = ["update.read", "products.read", "categories.read", "tags.read", "collections.read"];
+const READS: readonly Action[] = ["update.read", "products.read", "categories.read", "tags.read", "collections.read", "analytics.read"];
 
 const PUBLISHING: readonly Action[] = [
   "update.publish",
