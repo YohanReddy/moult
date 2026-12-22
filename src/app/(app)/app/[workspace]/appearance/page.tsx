@@ -23,7 +23,7 @@ export default async function AppearancePage({ params }: PageProps<"/app/[worksp
     );
   }
 
-  const [{ theme, images }, tenant] = await Promise.all([getThemeSettings(user.id, access.id), getTenant(access.slug)]);
+  const [{ theme, images, mayHideBadge }, tenant] = await Promise.all([getThemeSettings(user.id, access.id), getTenant(access.slug)]);
   const strip = (image: (typeof images)["logoLight"]) => (image ? { id: image.id, url: image.url, width: image.width, height: image.height } : null);
 
   return (
@@ -37,6 +37,7 @@ export default async function AppearancePage({ params }: PageProps<"/app/[worksp
         siteName={access.name}
         siteUrl={tenant ? absoluteUrl(tenant.location, "/") : "/"}
         initialTheme={theme}
+        mayHideBadge={mayHideBadge}
         initialImages={{ logoLight: strip(images.logoLight), logoDark: strip(images.logoDark), favicon: strip(images.favicon), ogImage: strip(images.ogImage) }}
       />
     </div>

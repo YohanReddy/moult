@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { Globe } from "lucide-react";
+import { PlanNotice } from "@/components/app-shell/plan-notice";
 import { EmptyState } from "@/components/ui/feedback";
 import { can } from "@/lib/permissions";
 import { requireWorkspace } from "@/server/auth/session";
+import { plans } from "@/server/billing/plans";
 import { getSubdirectory, listDomains } from "@/server/services/domains";
 import { siteHost, siteUrl } from "@/server/site-url";
 import { DomainsManager } from "./domains-manager";
@@ -23,6 +25,7 @@ export default async function DomainsPage({ params }: PageProps<"/app/[workspace
     );
   }
 
+  const hasDomains = plans[access.plan].limits.domains > 0;
   const [domains, subdirectory] = await Promise.all([listDomains(user.id, access.id), getSubdirectory(user.id, access.id)]);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6 sm:px-6 lg:py-8">
@@ -32,7 +35,13 @@ export default async function DomainsPage({ params }: PageProps<"/app/[workspace
           Your changelog is always available at <span className="font-medium text-fg">{siteHost(access.slug)}</span>. Connect your own domain and it becomes the main address; the Moult address redirects to it.
         </p>
       </div>
+      {hasDomains ? null : (
+        <PlanNotice>
+          {domains.length ? `Your plan no longer includes a custom domain, so ${domains[0].hostname} does not show your changelog. It connects again by itself when you upgrade.` : "Custom domains are part of the Pro plan."}
+        </PlanNotice>
+      )}
       <DomainsManager
+        available={hasDomains}
         workspaceSlug={access.slug}
         domains={domains.map((domain) => ({
           ...domain,

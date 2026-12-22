@@ -15,15 +15,18 @@ import {
   Megaphone,
   Minus,
   Quote,
+  Sparkles,
   SquareCode,
   type LucideIcon,
 } from "lucide-react";
 import { memo, useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, FieldError, FieldHint, Input, Label } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
+import { SELECTION_EDITS, type SelectionEdit } from "@/lib/ai";
 import { cn } from "@/lib/cn";
 import { CALLOUT_TYPES, type CalloutType } from "@moult/mdx";
 import { editorExtensions } from "./extensions";
@@ -189,7 +192,7 @@ function UrlDialog({
 
 export type ImageUploader = (file: File) => Promise<{ url: string } | { error: string }>;
 
-function Toolbar({ editor, uploadImage }: { editor: Editor; uploadImage?: ImageUploader }) {
+function Toolbar({ editor, uploadImage, onEditSelection }: { editor: Editor; uploadImage?: ImageUploader; onEditSelection?: (edit: SelectionEdit) => void }) {
   const [dialog, setDialog] = useState<"link" | "image" | null>(null);
   const state = useEditorState({
     editor,
@@ -205,6 +208,7 @@ function Toolbar({ editor, uploadImage }: { editor: Editor; uploadImage?: ImageU
       orderedList: e.isActive("orderedList"),
       blockquote: e.isActive("blockquote"),
       codeBlock: e.isActive("codeBlock"),
+      hasSelection: !e.state.selection.empty,
       callout: e.isActive("callout"),
       calloutType: (e.getAttributes("callout").type as CalloutType | undefined) ?? "info",
     }),
@@ -304,6 +308,25 @@ function Toolbar({ editor, uploadImage }: { editor: Editor; uploadImage?: ImageU
           </Select>
         ) : null}
         <ToolbarButton icon={ImagePlus} label="Image" onClick={() => setDialog("image")} />
+        {onEditSelection ? (
+          <>
+            <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" disabled={!state.hasSelection} title={state.hasSelection ? undefined : "Select some text first"}>
+                  <Sparkles aria-hidden /> Edit selection
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                {(Object.keys(SELECTION_EDITS) as SelectionEdit[]).map((edit) => (
+                  <DropdownMenuItem key={edit} onSelect={() => onEditSelection(edit)}>
+                    {SELECTION_EDITS[edit]}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        ) : null}
 
         <UrlDialog
           key={`link-${dialog === "link"}`}
@@ -343,6 +366,7 @@ export const VisualEditor = memo(function VisualEditor({
   onChange,
   onReady,
   uploadImage,
+  onEditSelection,
   className,
 }: {
   initialContent: JSONContent;
@@ -350,6 +374,8 @@ export const VisualEditor = memo(function VisualEditor({
   onChange: (doc: JSONContent) => void;
   onReady?: (editor: Editor) => void;
   uploadImage?: ImageUploader;
+  /** Offers AI edits of the selected paragraphs. */
+  onEditSelection?: (edit: SelectionEdit) => void;
   className?: string;
 }) {
   const editor = useEditor({
@@ -385,7 +411,7 @@ export const VisualEditor = memo(function VisualEditor({
 
   return (
     <div className={className}>
-      {editable ? <Toolbar editor={editor} uploadImage={uploadImage} /> : null}
+      {editable ? <Toolbar editor={editor} uploadImage={uploadImage} onEditSelection={onEditSelection} /> : null}
       <EditorContent editor={editor} />
     </div>
   );

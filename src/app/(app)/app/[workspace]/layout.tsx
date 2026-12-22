@@ -31,6 +31,7 @@ export default async function WorkspaceLayout({
         { key: "categories", label: "Categories", href: `${base}/categories` },
         { key: "tags", label: "Tags", href: `${base}/tags` },
         { key: "collections", label: "Collections", href: `${base}/collections` },
+        { key: "analytics", label: "Analytics", href: `${base}/analytics` },
         ...(can(access.role, "subscribers.manage", review) ? [{ key: "subscribers" as const, label: "Subscribers", href: `${base}/subscribers` }] : []),
         ...(can(access.role, "audit.read", review) ? [{ key: "audit" as const, label: "Audit log", href: `${base}/audit` }] : []),
         ...(can(access.role, "settings.manage", review)
@@ -50,6 +51,11 @@ export default async function WorkspaceLayout({
       }
       signOut={signOutAction}
     >
+      {access.overLimit ? (
+        <p role="status" className="border-b bg-warning-subtle px-4 py-2.5 text-sm text-warning-subtle-fg sm:px-6">
+          This workspace has more members than its plan covers, so you can look around but not change anything. Its owner can upgrade or make room.
+        </p>
+      ) : null}
       {children}
     </AppShell>
   );

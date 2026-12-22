@@ -155,7 +155,7 @@ export function GeneralSettings({
   );
 }
 
-type Member = { userId: string; name: string; email: string; role: Role; joinedAt: string };
+type Member = { overLimit: boolean; userId: string; name: string; email: string; role: Role; joinedAt: string };
 type Invitation = { id: string; email: string; role: Role; expiresAt: string };
 
 async function report(promise: Promise<{ ok: true } | { ok: false; error: string }>, success: string) {
@@ -242,6 +242,7 @@ function MemberRow({
         <div className="flex min-w-0 flex-col">
           <span className="truncate text-sm font-medium">
             {member.name} {isSelf ? <span className="font-normal text-fg-subtle">(you)</span> : null}
+            {member.overLimit ? <Badge tone="warning" className="ml-1.5">Read-only</Badge> : null}
           </span>
           <span className="truncate text-xs text-fg-subtle">{member.email}</span>
         </div>
@@ -342,6 +343,7 @@ export function MembersSettings({
   return (
     <Section title="Members" description="Owners and admins manage members. Editors write and publish. Viewers read.">
       <Card>
+        {members.some((member) => member.overLimit) ? <p className="border-b bg-warning-subtle px-4 py-3 text-sm text-warning-subtle-fg">Your plan covers fewer members than this workspace has. Those marked read-only can look around but not change anything. Upgrade, or remove someone who joined earlier.</p> : null}
         {roles.length > 0 ? <InviteForm workspaceSlug={workspaceSlug} roles={roles} /> : null}
         <ul className="flex flex-col divide-y">
           {members.map((member) => (

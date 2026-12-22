@@ -12,7 +12,7 @@ export type PreviewMessage = { type: "moult:theme-preview"; state: PreviewState 
  * frame and feed, and swaps in unsaved theme values posted by the appearance form (same origin
  * only). Links do nothing here: the preview is for looking, not browsing.
  */
-export function PreviewHost({ name, badgeHref, nonce, initial, children }: { name: string; badgeHref: string; nonce?: string; initial: PreviewState; children: ReactNode }) {
+export function PreviewHost({ name, badgeHref, mayHideBadge, nonce, initial, children }: { name: string; badgeHref: string; mayHideBadge: boolean; nonce?: string; initial: PreviewState; children: ReactNode }) {
   const [state, setState] = useState(initial);
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export function PreviewHost({ name, badgeHref, nonce, initial, children }: { nam
         if ((event.target as HTMLElement).closest("a")) event.preventDefault();
       }}
     >
-      <SiteFrame name={name} homeHref="#" theme={state.theme} images={state.images} stylesheet={state.stylesheet} badgeHref={badgeHref} nonce={nonce}>
+      <SiteFrame name={name} homeHref="#" theme={state.theme} images={state.images} stylesheet={state.stylesheet} badgeHref={state.theme.showBadge || !mayHideBadge ? badgeHref : null} nonce={nonce}>
         <div className="mx-auto max-w-site px-5 pt-14 pb-20 sm:px-8 sm:pt-20">
           <div className="flex max-w-2xl flex-col gap-3 pb-10">
             <h1 className="font-site-display text-3xl font-medium tracking-tight text-balance">{state.theme.headline ?? `What’s new in ${name}`}</h1>

@@ -10,6 +10,7 @@ import {
   FolderInput,
   Plus,
   Search,
+  Sparkles,
   Tag,
   Tags,
   Trash2,
@@ -20,6 +21,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { SuggestionDialog, useSuggestion } from "@/components/ai/suggestion";
 import { CategoryLabel } from "@/components/updates/category-badge";
 import { StatusBadge } from "@/components/updates/status-badge";
 import { Button } from "@/components/ui/button";
@@ -40,6 +42,8 @@ import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/format";
 import { buttonClasses } from "@/components/ui/button";
 import type { UpdateStatus } from "@/lib/workflow";
+import { MAX_DIGEST } from "@/lib/ai";
+import { draftFromSuggestionAction } from "../../ai-actions";
 import { bulkAction, newUpdateAction } from "../../update-actions";
 
 type Row = {
@@ -174,6 +178,7 @@ export function UpdatesList({
   query,
   workspaceSlug,
   canEdit,
+  canUseAi,
   products,
   allProducts,
   categories,
@@ -186,6 +191,7 @@ export function UpdatesList({
   query: Query;
   workspaceSlug: string;
   canEdit: boolean;
+  canUseAi: boolean;
   products: Option[];
   allProducts: Option[];
   categories: (Option & { color: string })[];
@@ -234,6 +240,7 @@ export function UpdatesList({
   /* ---------------------------------------------------------------- Selection and keyboard */
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const ai = useSuggestion(workspaceSlug);
   const [active, setActive] = useState(-1);
   const visibleSelected = rows.filter((row) => selected.has(row.id));
   const allSelected = rows.length > 0 && visibleSelected.length === rows.length;
@@ -424,6 +431,25 @@ export function UpdatesList({
     </div>
   );
 
+  const writeDigest = () =>
+    ai.open({
+      title: "Write a digest",
+      request: { feature: "digest", updateIds: visibleSelected.map((row) => row.id) },
+      before: {},
+      actions: [
+        {
+          label: "Create a draft",
+          run: async (generationId, { title, summary, content }) => {
+            if (!title || !content) return "A draft needs a title and content.";
+            const result = await draftFromSuggestionAction(workspaceSlug, { generationId, title, summary, contentMdx: content });
+            if (!result.ok) return result.error;
+            router.push(result.data);
+            return null;
+          },
+        },
+      ],
+    });
+
   const bulkBar =
     canEdit && visibleSelected.length > 0 ? (
       <div role="toolbar" aria-label="Bulk actions" className="flex flex-wrap items-center gap-1 rounded-md border bg-surface px-2 py-1.5">
@@ -440,6 +466,11 @@ export function UpdatesList({
             <Button variant="ghost" size="sm" onClick={() => runBulk({ type: "archive" }, "Archived")}>
               <Archive aria-hidden /> Archive
             </Button>
+            {canUseAi && visibleSelected.length > 1 && visibleSelected.length <= MAX_DIGEST ? (
+              <Button variant="ghost" size="sm" onClick={writeDigest}>
+                <Sparkles aria-hidden /> Write a digest
+              </Button>
+            ) : null}
             {visibleSelected.some((row) => row.status === "archived") ? (
               <Button variant="ghost" size="sm" onClick={() => runBulk({ type: "restore" }, "Restored")}>
                 <Undo2 aria-hidden /> Restore to draft
@@ -695,6 +726,7 @@ export function UpdatesList({
       </nav>
       {filters}
       {bulkBar}
+      <SuggestionDialog ai={ai} />
       <div className={cn("flex flex-col gap-4 transition-opacity", navigating && "opacity-60")} aria-busy={navigating}>
         {table}
       </div>

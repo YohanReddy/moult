@@ -1,27 +1,34 @@
 "use client";
 
 import type { Editor, JSONContent } from "@tiptap/core";
-import { ArrowLeft, Check, CircleAlert, Eye, History, LoaderCircle, MessageSquareWarning } from "lucide-react";
+import { ArrowLeft, Check, CircleAlert, Eye, History, LoaderCircle, MessageSquareWarning, Sparkles } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { SimilarUpdates } from "@/components/ai/similar-updates";
+import { SuggestionDialog, useSuggestion, type SuggestionTask } from "@/components/ai/suggestion";
+import { usePageCommands } from "@/components/app-shell/page-commands";
 import { VisualEditor } from "@/components/editor/visual-editor";
 import { CategoryLabel } from "@/components/updates/category-badge";
 import { StatusBadge } from "@/components/updates/status-badge";
 import { TagInput } from "@/components/updates/tag-input";
 import { uploadImage } from "@/components/uploads/upload-image";
 import { Button, buttonClasses } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, FieldError, FieldHint, Input, Label, Textarea } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SELECTION_EDITS, type SelectionEdit, type Suggestion } from "@/lib/ai";
 import { formatDate } from "@/lib/format";
 import { parseMdx, stringifyMdx, type MdxIssue } from "@moult/mdx";
 import { mdastToTiptap, tiptapToMdast } from "@moult/mdx/tiptap";
 import { slugify } from "@/lib/slug";
 import { formatInZone } from "@/lib/timezone";
 import type { Transition, UpdateStatus } from "@/lib/workflow";
+import { applySuggestionAction, draftFromSuggestionAction } from "../../../ai-actions";
 import { saveDraftAction } from "../../../update-actions";
+import { StatsPanel, type UpdateStats } from "./stats-panel";
 import { EmailPanel, willEmail, type EmailState } from "./email-panel";
 import { HistoryDialog, type Revision } from "./history-dialog";
 import { WorkflowActions } from "./workflow-actions";
@@ -75,6 +82,16 @@ type SaveState =
 
 const AUTOSAVE_DELAY_MS = 800;
 
+const AI_TASKS = {
+  draft: "Draft from notes",
+  rewrite: "Rewrite in our voice",
+  title_summary: "Suggest a title and summary",
+  classify: "Suggest a category and tags",
+  translate: "Translate",
+} as const;
+type AiTask = keyof typeof AI_TASKS;
+const aiTasks = Object.keys(AI_TASKS) as AiTask[];
+
 function SaveIndicator({ state }: { state: SaveState }) {
   const content = (() => {
     switch (state.kind) {
@@ -121,6 +138,7 @@ export function UpdateEditor({
   permissions,
   update,
   email,
+  stats,
   canManageSettings,
   published,
   revisions,
@@ -133,9 +151,10 @@ export function UpdateEditor({
   siteUrl: string;
   timezone: string;
   requireReview: boolean;
-  permissions: { edit: boolean; trash: boolean; untrash: boolean; duplicate: boolean; transitions: Transition[] };
+  permissions: { edit: boolean; /** AI is on and this person may use it. */ ai: boolean; trash: boolean; untrash: boolean; duplicate: boolean; transitions: Transition[] };
   update: UpdateProps;
   email: EmailState;
+  stats: UpdateStats;
   canManageSettings: boolean;
   published: Snapshot | null;
   revisions: Revision[];
@@ -146,6 +165,8 @@ export function UpdateEditor({
 }) {
   const router = useRouter();
   const canEdit = permissions.edit;
+  // Next.js keeps the page you came from in the document, hidden. Ids must differ between two editors.
+  const fieldId = (name: string) => `update-${name}-${update.id}`;
   const initialTree = useMemo(() => {
     const parsed = parseMdx(update.contentMdx);
     return parsed.ok ? parsed.tree : null;
@@ -161,6 +182,8 @@ export function UpdateEditor({
   const [issues, setIssues] = useState<MdxIssue[]>([]);
   const [saveState, setSaveState] = useState<SaveState>({ kind: "saved", at: update.updatedAt });
   const [lastSaved, setLastSaved] = useState<Snapshot>({ title: update.title, summary: update.summary, contentMdx: update.contentMdx });
+  // Changes only with a save, unlike the save state.
+  const [savedAt, setSavedAt] = useState(update.updatedAt);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [details, setDetails] = useState<Details>({
     productId: update.productId,
@@ -179,6 +202,8 @@ export function UpdateEditor({
   // What the email panel's numbers were worked out from. They come from the server.
   const audienceRef = useRef(`${update.productId}:${update.releaseDate ?? ""}`);
   const versionRef = useRef(0);
+  // The version the server has. AI works from what is saved.
+  const savedVersionRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
 
@@ -218,7 +243,9 @@ export function UpdateEditor({
           setSaveState({ kind: "invalid", issues: result.data.issues });
           return;
         }
+        savedVersionRef.current = version;
         setLastSaved({ title: input.title, summary: input.summary, contentMdx: result.data.mdx });
+        setSavedAt(result.data.savedAt);
         setSaveState(stale ? { kind: "pending" } : { kind: "saved", at: result.data.savedAt });
         const audience = `${input.productId}:${input.releaseDate ?? ""}`;
         if (audience !== audienceRef.current) {
@@ -340,6 +367,149 @@ export function UpdateEditor({
     markDirty();
   };
 
+  /* ---------------------------------------------------------------- AI */
+
+  const ai = useSuggestion(workspaceSlug);
+  const { open: openSuggestion } = ai;
+
+  /** Puts accepted text into the update on the server, then shows it here. */
+  const applyText = async (generationId: string, accepted: Suggestion) => {
+    const { title: newTitle, summary: newSummary, content } = accepted;
+    const result = await applySuggestionAction(workspaceSlug, update.id, { generationId, title: newTitle, summary: newSummary, contentMdx: content });
+    if (!result.ok) return result.error;
+    applySnapshot({ ...result.data, title: result.data.title === "Untitled update" ? "" : result.data.title });
+    setSaveState({ kind: "saved", at: result.data.savedAt });
+    setSavedAt(result.data.savedAt);
+    if (newTitle && slugFollowsTitle && slugify(newTitle)) {
+      setSlug(slugify(newTitle));
+      fieldsRef.current.slug = slugify(newTitle);
+      markDirty();
+    }
+    // History, and the offer to rewrite, come from the server.
+    router.refresh();
+    toast.success("Suggestion applied. The text it replaced is in History.");
+    return null;
+  };
+
+  const suggestFor = async (build: () => SuggestionTask | null) => {
+    if (issues.length) {
+      toast.error("Fix the problems in the content first.");
+      return;
+    }
+    await flush();
+    if (savedVersionRef.current !== versionRef.current) {
+      toast.error("Your changes could not be saved, so AI cannot see them yet.");
+      return;
+    }
+    const task = build();
+    if (task) openSuggestion(task);
+  };
+
+  const whole = () => ({ title: fieldsRef.current.title, summary: fieldsRef.current.summary, content: mdxRef.current });
+
+  const buildTask = (kind: AiTask): SuggestionTask => {
+    const title = AI_TASKS[kind];
+    const updateId = update.id;
+    const before = whole();
+    const actions = [{ label: "Use this", run: applyText }];
+    switch (kind) {
+      case "draft":
+        return { title, needs: "notes", request: (notes) => ({ feature: "draft", updateId, notes }), before, actions };
+      case "rewrite":
+      case "title_summary":
+        return { title, request: { feature: kind, updateId }, before, actions };
+      case "classify":
+        return {
+          title,
+          request: { feature: "classify", updateId },
+          before: { category: selectedCategory ? { id: selectedCategory.id, name: selectedCategory.name } : null, tags: details.tags },
+          actions: [
+            {
+              label: "Use this",
+              run: async (_, { category, tags }) => {
+                if (category) setDetail("categoryId", category.id);
+                if (tags) setDetail("tags", [...new Set([...details.tags, ...tags])].slice(0, 20));
+                return null;
+              },
+            },
+          ],
+        };
+      case "translate":
+        return {
+          title,
+          needs: "language",
+          request: (language) => ({ feature: "translate", updateId, language }),
+          before,
+          actions: [
+            {
+              label: "Save as a new draft",
+              run: async (generationId, accepted) => {
+                const result = await draftFromSuggestionAction(
+                  workspaceSlug,
+                  { generationId, title: accepted.title ?? (before.title || "Untitled update"), summary: accepted.summary, contentMdx: accepted.content ?? before.content },
+                  updateId,
+                );
+                if (!result.ok) return result.error;
+                router.push(result.data);
+                return null;
+              },
+            },
+            { label: "Replace this text", run: applyText },
+          ],
+        };
+    }
+  };
+  const startTask = (kind: AiTask) => suggestFor(() => buildTask(kind));
+
+  const rewriteSource = () =>
+    suggestFor(() => ({ title: "Rewrite for customers", request: { feature: "rewrite_source", updateId: update.id }, before: whole(), actions: [{ label: "Use this", run: applyText }] }));
+
+  /** Works on whole paragraphs, so lists, quotes and callouts keep their shape. */
+  const editSelection = (edit: SelectionEdit) =>
+    suggestFor(() => {
+      const editor = editorRef.current;
+      if (!editor) return null;
+      const { from, to } = editor.state.selection;
+      const blocks = (editor.getJSON().content ?? []) as JSONContent[];
+      const picked: number[] = [];
+      editor.state.doc.forEach((node, offset, index) => {
+        if (offset < to && offset + node.nodeSize > from) picked.push(index);
+      });
+      if (!picked.length) return null;
+      const [first, last] = [picked[0], picked[picked.length - 1]];
+      const toMdx = (content: JSONContent[]) => stringifyMdx(tiptapToMdast({ type: "doc", content }));
+      const passage = toMdx(blocks.slice(first, last + 1));
+      return {
+        title: SELECTION_EDITS[edit],
+        request: { feature: "selection", updateId: update.id, edit, text: passage },
+        before: { content: passage },
+        actions: [
+          {
+            label: "Use this",
+            run: async (generationId, { content = "" }) => {
+              const parsed = parseMdx(content);
+              if (!parsed.ok) return "This suggestion cannot be used. Try again.";
+              const next = toMdx([...blocks.slice(0, first), ...(mdastToTiptap(parsed.tree).content ?? []), ...blocks.slice(last + 1)]);
+              return applyText(generationId, { content: next });
+            },
+          },
+        ],
+      };
+    });
+
+  // The command menu and the editor keep one function each; it always runs the latest version.
+  const latestRef = useRef({ startTask, editSelection });
+  useEffect(() => {
+    latestRef.current = { startTask, editSelection };
+  });
+  const onEditSelection = useCallback((edit: SelectionEdit) => void latestRef.current.editSelection(edit), []);
+  usePageCommands(
+    useMemo(
+      () => (permissions.ai ? { heading: "Write with AI", commands: aiTasks.map((kind) => ({ label: AI_TASKS[kind], run: () => void latestRef.current.startTask(kind) })) } : null),
+      [permissions.ai],
+    ),
+  );
+
   const isPublished = update.status === "published";
   const hasUnpublishedChanges =
     isPublished &&
@@ -433,13 +603,22 @@ export function UpdateEditor({
         </div>
       ) : null}
 
+      {permissions.ai && update.source && update.status === "draft" && !revisions.some((revision) => revision.source === "ai") ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-accent-subtle px-4 py-2 text-sm text-accent-subtle-fg">
+          <p>Drafted from {update.source.kind === "github_release" ? "release" : "pull request"} {update.source.reference}, in its own words.</p>
+          <Button size="sm" onClick={() => void rewriteSource()}>
+            <Sparkles aria-hidden /> Rewrite with AI
+          </Button>
+        </div>
+      ) : null}
+
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:items-start lg:py-8">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <label htmlFor="update-title" className="sr-only">
+          <label htmlFor={fieldId("title")} className="sr-only">
             Title
           </label>
           <textarea
-            id="update-title"
+            id={fieldId("title")}
             rows={1}
             value={title}
             readOnly={!canEdit}
@@ -458,6 +637,8 @@ export function UpdateEditor({
             className="field-sizing-content resize-none bg-transparent text-2xl font-semibold tracking-tight text-fg outline-none placeholder:text-fg-faint"
           />
 
+          {permissions.ai && (update.status === "draft" || update.status === "in_review") ? <SimilarUpdates workspaceSlug={workspaceSlug} updateId={update.id} savedAt={savedAt} /> : null}
+
           <div className="overflow-hidden rounded-lg border bg-surface">
             <div className="flex items-center justify-between gap-2 border-b px-3 py-1.5">
               <div role="group" aria-label="Editor mode" className="inline-flex gap-0.5 rounded-md bg-muted p-0.5">
@@ -473,7 +654,24 @@ export function UpdateEditor({
                   </button>
                 ))}
               </div>
-              <span className="text-xs text-fg-subtle">{mode === "visual" ? "Markdown shortcuts work as you type" : "Changes validate as you type"}</span>
+              {permissions.ai ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm">
+                      <Sparkles aria-hidden /> Write with AI
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-60">
+                    {aiTasks.map((kind) => (
+                      <DropdownMenuItem key={kind} onSelect={() => void startTask(kind)}>
+                        {AI_TASKS[kind]}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                <span className="text-xs text-fg-subtle">{mode === "visual" ? "Markdown shortcuts work as you type" : "Changes validate as you type"}</span>
+              )}
             </div>
             <div hidden={mode !== "visual"}>
               <VisualEditor
@@ -482,6 +680,7 @@ export function UpdateEditor({
                 onChange={onVisualChange}
                 onReady={onEditorReady}
                 uploadImage={uploadContentImage}
+                onEditSelection={permissions.ai ? onEditSelection : undefined}
               />
             </div>
             {mode === "source" ? <SourceEditor value={source} onChange={onSourceChange} issues={issues} readOnly={!canEdit} /> : null}
@@ -504,9 +703,9 @@ export function UpdateEditor({
         <aside className="flex flex-col gap-5 rounded-lg border bg-surface p-4 lg:sticky lg:top-16 lg:w-80 lg:shrink-0">
           <h2 className="text-sm font-semibold">Details</h2>
           <Field>
-            <Label htmlFor="update-product">Product</Label>
+            <Label htmlFor={fieldId("product")}>Product</Label>
             <Select value={details.productId} onValueChange={(value) => setDetail("productId", value)} disabled={!canEdit}>
-              <SelectTrigger id="update-product">
+              <SelectTrigger id={fieldId("product")}>
                 <SelectValue>{products.find((product) => product.id === details.productId)?.name}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -519,9 +718,9 @@ export function UpdateEditor({
             </Select>
           </Field>
           <Field>
-            <Label htmlFor="update-category">Category</Label>
+            <Label htmlFor={fieldId("category")}>Category</Label>
             <Select value={details.categoryId ?? NONE} onValueChange={(value) => setDetail("categoryId", value === NONE ? null : value)} disabled={!canEdit}>
-              <SelectTrigger id="update-category">
+              <SelectTrigger id={fieldId("category")}>
                 <SelectValue>{selectedCategory ? <CategoryLabel name={selectedCategory.name} color={selectedCategory.color} /> : "No category"}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -535,22 +734,22 @@ export function UpdateEditor({
             </Select>
           </Field>
           <Field>
-            <Label htmlFor="update-tags">Tags</Label>
+            <Label htmlFor={fieldId("tags")}>Tags</Label>
             <TagInput
-              id="update-tags"
+              id={fieldId("tags")}
               value={details.tags}
               onChange={(tags) => setDetail("tags", tags)}
               suggestions={tagSuggestions}
               disabled={!canEdit}
-              describedBy="update-tags-hint"
+              describedBy={fieldId("tags-hint")}
             />
-            <FieldHint id="update-tags-hint">Press Enter or comma to add. Up to 20.</FieldHint>
+            <FieldHint id={fieldId("tags-hint")}>Press Enter or comma to add. Up to 20.</FieldHint>
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field>
-              <Label htmlFor="update-version">Version</Label>
+              <Label htmlFor={fieldId("version")}>Version</Label>
               <Input
-                id="update-version"
+                id={fieldId("version")}
                 value={details.version}
                 maxLength={40}
                 readOnly={!canEdit}
@@ -560,9 +759,9 @@ export function UpdateEditor({
               />
             </Field>
             <Field>
-              <Label htmlFor="update-release-date">Release date</Label>
+              <Label htmlFor={fieldId("release-date")}>Release date</Label>
               <Input
-                id="update-release-date"
+                id={fieldId("release-date")}
                 type="date"
                 value={details.releaseDate}
                 readOnly={!canEdit}
@@ -571,9 +770,9 @@ export function UpdateEditor({
             </Field>
           </div>
           <Field>
-            <Label htmlFor="update-author">Author</Label>
+            <Label htmlFor={fieldId("author")}>Author</Label>
             <Select value={details.authorId ?? NONE} onValueChange={(value) => setDetail("authorId", value === NONE ? null : value)} disabled={!canEdit}>
-              <SelectTrigger id="update-author">
+              <SelectTrigger id={fieldId("author")}>
                 <SelectValue>{authors.find((author) => author.id === details.authorId)?.name ?? "No author"}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -587,15 +786,15 @@ export function UpdateEditor({
             </Select>
           </Field>
           <Field>
-            <Label htmlFor="update-slug">Address</Label>
+            <Label htmlFor={fieldId("slug")}>Address</Label>
             <Input
-              id="update-slug"
+              id={fieldId("slug")}
               value={slug}
               readOnly={!canEdit}
               spellCheck={false}
               autoCapitalize="off"
               aria-invalid={slugError ? true : undefined}
-              aria-describedby="update-slug-hint"
+              aria-describedby={fieldId("slug-hint")}
               onChange={(event) => {
                 const value = event.target.value.toLowerCase();
                 setSlugFollowsTitle(false);
@@ -606,9 +805,9 @@ export function UpdateEditor({
               className="font-mono text-sm"
             />
             {slugError ? (
-              <FieldError id="update-slug-hint">{slugError}</FieldError>
+              <FieldError id={fieldId("slug-hint")}>{slugError}</FieldError>
             ) : (
-              <FieldHint id="update-slug-hint">
+              <FieldHint id={fieldId("slug-hint")}>
                 <span className="break-all">
                   {siteUrl.replace(/^https?:\/\//, "")}/{slug}
                 </span>
@@ -617,23 +816,24 @@ export function UpdateEditor({
             )}
           </Field>
           <Field>
-            <Label htmlFor="update-summary">Summary</Label>
+            <Label htmlFor={fieldId("summary")}>Summary</Label>
             <Textarea
-              id="update-summary"
+              id={fieldId("summary")}
               rows={3}
               maxLength={400}
               value={summary}
               readOnly={!canEdit}
-              aria-describedby="update-summary-hint"
+              aria-describedby={fieldId("summary-hint")}
               onChange={(event) => {
                 setSummary(event.target.value);
                 fieldsRef.current.summary = event.target.value;
                 markDirty();
               }}
             />
-            <FieldHint id="update-summary-hint">Shown in search results and link previews.</FieldHint>
+            <FieldHint id={fieldId("summary-hint")}>Shown in search results and link previews.</FieldHint>
           </Field>
           <EmailPanel workspaceSlug={workspaceSlug} updateId={update.id} email={email} live={isPublished} canEdit={canEdit} canManageSettings={canManageSettings} beforeTest={canEdit ? flush : async () => {}} />
+          <StatsPanel stats={stats} live={isPublished} />
           <dl className="flex flex-col gap-3 border-t pt-4 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-fg-muted">First published</dt>
@@ -661,6 +861,7 @@ export function UpdateEditor({
         </aside>
       </div>
 
+      <SuggestionDialog ai={ai} />
       <HistoryDialog
         open={historyOpen}
         onOpenChange={setHistoryOpen}

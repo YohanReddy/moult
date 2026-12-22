@@ -17,10 +17,10 @@ export const metadata: Metadata = { title: "Appearance preview", robots: { index
 export default async function AppearancePreview({ params }: PageProps<"/preview/[workspace]/appearance">) {
   const { workspace: slug } = await params;
   const { user, access } = await requireWorkspace(slug, `/app/${slug}/appearance`);
-  const { theme, images } = await getThemeSettings(user.id, access.id);
+  const { theme, images, mayHideBadge } = await getThemeSettings(user.id, access.id);
   const [feed, requestHeaders] = await Promise.all([getFeedPage(access.id, {}), headers()]);
   return (
-    <PreviewHost name={access.name} badgeHref={env.APP_URL} nonce={requestHeaders.get("x-nonce") ?? undefined} initial={{ theme, images, stylesheet: themeStylesheet(theme) }}>
+    <PreviewHost name={access.name} badgeHref={env.APP_URL} mayHideBadge={mayHideBadge} nonce={requestHeaders.get("x-nonce") ?? undefined} initial={{ theme, images, stylesheet: themeStylesheet(theme) }}>
       {feed.items.length ? (
         <ol className="flex flex-col">
           {feed.items.slice(0, 4).map((update) => (

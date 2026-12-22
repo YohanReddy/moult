@@ -22,6 +22,7 @@ export default async function ProductsPage({ params }: PageProps<"/app/[workspac
         accentColor: product.accentColor,
         visibility: product.visibility,
         isDefault: product.isDefault,
+        locked: product.locked,
         archived: Boolean(product.archivedAt),
         logoAssetId: product.logoAssetId,
         logoUrl: product.logoUrl,

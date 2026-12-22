@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { GitPullRequest } from "lucide-react";
+import { PlanNotice } from "@/components/app-shell/plan-notice";
 import { buttonClasses } from "@/components/ui/button";
 import { Card, EmptyState } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
+import { plans } from "@/server/billing/plans";
 import { getGithubSettings } from "@/server/services/github";
 import { listProducts } from "@/server/services/taxonomy";
 import { requireDeveloper } from "../access";
@@ -23,6 +25,7 @@ const NOTICES: Record<string, { text: string; good?: true }> = {
 export default async function GithubPage({ params, searchParams }: PageProps<"/app/[workspace]/developers/github">) {
   const { user, access } = await requireDeveloper((await params).workspace, "/github");
   const [{ available, installations, followed }, products, { notice }] = await Promise.all([getGithubSettings(user.id, access.id), listProducts(user.id, access.id), searchParams]);
+  const included = plans[access.plan].features.github;
   const message = typeof notice === "string" && Object.hasOwn(NOTICES, notice) ? NOTICES[notice] : null;
   const base = `/app/${access.slug}/developers/github`;
   // Plain links, not <Link>: these leave for github.com and must never be prefetched.
@@ -33,9 +36,10 @@ export default async function GithubPage({ params, searchParams }: PageProps<"/a
   );
   return (
     <>
-      <PageHeader title="GitHub" docs={{ href: "/docs/github", label: "How it works" }} action={available && installations.length ? connect : undefined}>
+      <PageHeader title="GitHub" docs={{ href: "/docs/github", label: "How it works" }} action={available && included && installations.length ? connect : undefined}>
         Turn releases and merged pull requests into drafts. Nothing is published until you publish it.
       </PageHeader>
+      {included ? null : <PlanNotice>{installations.length ? "GitHub is part of the Pro plan. New releases and pull requests don’t create drafts right now." : "GitHub is part of the Pro plan."}</PlanNotice>}
       {message ? (
         <p role="status" className={cn("rounded-md px-3 py-2 text-sm", message.good ? "bg-success-subtle text-success-subtle-fg" : "bg-warning-subtle text-warning-subtle-fg")}>
           {message.text}
@@ -56,14 +60,14 @@ export default async function GithubPage({ params, searchParams }: PageProps<"/a
               icon={<GitPullRequest aria-hidden />}
               title="No GitHub account connected"
               description="Install the app on your account or organization, then pick repositories and the product each one belongs to."
-              action={
+              action={included ? (
                 <div className="flex flex-col items-center gap-2">
                   {connect}
                   <a href={`${base}/refresh`} className="text-sm text-accent-text hover:underline">
                     I already installed it
                   </a>
                 </div>
-              }
+              ) : undefined}
             />
           ) : (
             <EmptyState icon={<GitPullRequest aria-hidden />} title="GitHub is not set up here" description="This installation of Moult has no GitHub App. Whoever runs it can add one with the GITHUB_APP settings." />

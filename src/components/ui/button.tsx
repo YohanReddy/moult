@@ -38,7 +38,7 @@ export function buttonClasses({
   className,
 }: { variant?: ButtonVariant; size?: ButtonSize; className?: string } = {}) {
   return cn(
-    "inline-flex shrink-0 select-none items-center rounded-md font-medium whitespace-nowrap",
+    "inline-flex shrink-0 select-none items-center justify-center rounded-md font-medium whitespace-nowrap",
     "transition-colors disabled:pointer-events-none disabled:opacity-50",
     "[&_svg]:size-4 [&_svg]:shrink-0",
     variants[variant],

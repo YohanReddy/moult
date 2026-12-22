@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Code, DocsHeader, DocsTable, Mono, Section } from "@/components/docs/parts";
 import { siteUrl } from "@/server/site-url";
 
@@ -82,7 +83,14 @@ export default function WidgetDocs() {
 
       <Section id="privacy" title="Privacy and security">
         <ul className="flex list-disc flex-col gap-1.5 pl-5">
-          <li>No cookies and no tracking. The widget keeps one thing in the reader’s browser: the date of the newest update they have seen.</li>
+          <li>No cookies. The widget keeps one thing in the reader’s browser: the date of the newest update they have seen.</li>
+          <li>
+            Opens and clicks are counted without identifying anyone, and not at all for readers who send Do Not Track or Global Privacy Control. See{" "}
+            <Link href="/docs/privacy" className="text-accent-text underline underline-offset-2">
+              analytics and privacy
+            </Link>
+            .
+          </li>
           <li>It draws inside a shadow root. Your styles do not reach it, and its styles do not reach your page.</li>
           <li>
             With a content security policy, allow your changelog’s address in <Mono>script-src</Mono> and <Mono>connect-src</Mono>. Inline styles are not needed.

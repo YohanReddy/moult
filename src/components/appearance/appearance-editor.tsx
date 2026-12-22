@@ -8,6 +8,7 @@ import { previewThemeAction, saveThemeAction } from "@/app/(app)/app/site-action
 import { siteFontVariables } from "@/components/site/fonts";
 import { uploadImage, type UploadPurpose } from "@/components/uploads/upload-image";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/checkbox";
 import { Card } from "@/components/ui/feedback";
 import { Field, FieldError, FieldHint, Input, Label, Textarea } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
@@ -205,12 +206,15 @@ export function AppearanceEditor({
   siteName,
   siteUrl,
   initialTheme,
+  mayHideBadge,
   initialImages,
 }: {
   workspaceSlug: string;
   siteName: string;
   siteUrl: string;
   initialTheme: Theme;
+  /** Whether the plan lets the Moult badge be turned off. */
+  mayHideBadge: boolean;
   initialImages: Images;
 }) {
   const router = useRouter();
@@ -385,7 +389,14 @@ export function AppearanceEditor({
           <LinkRows label="Header links" field="navLinks" max={5} links={form.navLinks} issues={issues} onChange={(links) => set("navLinks", links)} />
         </Section>
 
-        <Section title="Footer" description="Text, links and social profiles at the bottom of every page. The Published with Moult badge is always shown.">
+        <Section title="Footer" description="Text, links and social profiles at the bottom of every page.">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-col gap-0.5">
+              <Label htmlFor="show-badge">Published with Moult</Label>
+              <FieldHint id="show-badge-hint">{mayHideBadge ? "A small link at the bottom of your site and widget." : "Always shown on the Free plan. On Pro you can turn it off."}</FieldHint>
+            </div>
+            <Switch id="show-badge" aria-describedby="show-badge-hint" checked={form.showBadge || !mayHideBadge} disabled={!mayHideBadge} onCheckedChange={(value) => set("showBadge", value)} />
+          </div>
           <Field>
             <Label htmlFor="footer-text">Footer text</Label>
             <Input id="footer-text" maxLength={200} placeholder={`© ${siteName}`} value={form.footerText} onChange={(event) => set("footerText", event.target.value)} />

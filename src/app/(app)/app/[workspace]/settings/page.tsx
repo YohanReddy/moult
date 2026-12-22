@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { atLeast } from "@/lib/roles";
 import { env } from "@/lib/env";
 import { requireWorkspace } from "@/server/auth/session";
+import { getAiSettings } from "@/server/services/ai";
 import { getEmailSettings, trackingAvailable } from "@/server/services/email-settings";
 import { getMembers } from "@/server/services/workspaces";
+import { AiSettingsForm } from "./ai-settings-form";
 import { EmailSettingsForm } from "./email-settings-form";
 import { GeneralSettings, MembersSettings } from "./settings-forms";
 
@@ -20,10 +22,10 @@ export default async function SettingsPage({ params }: PageProps<"/app/[workspac
   const { user, access } = await requireWorkspace(slug, `/app/${slug}/settings`);
   const { members, invitations } = await getMembers(user.id, access.id);
   const isAdmin = atLeast(access.role, "admin");
-  const email = isAdmin ? await getEmailSettings(user.id, access.id) : null;
+  const [email, ai] = isAdmin ? await Promise.all([getEmailSettings(user.id, access.id), getAiSettings(user.id, access.id)]) : [null, null];
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-8 px-4 py-6 sm:px-6 lg:py-8">
+    <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-0.5">
         <h1 className="text-lg font-semibold tracking-tight">Settings</h1>
         <p className="text-sm text-fg-muted">Workspace details and the people who work in it.</p>
@@ -51,6 +53,7 @@ export default async function SettingsPage({ params }: PageProps<"/app/[workspac
           }
         />
       ) : null}
+      {ai && ai.state !== "missing" ? <AiSettingsForm workspaceSlug={access.slug} inPlan={ai.state !== "plan"} enabled={ai.enabled} voiceGuide={ai.voiceGuide} /> : null}
       <MembersSettings
         workspaceSlug={access.slug}
         currentUserId={user.id}

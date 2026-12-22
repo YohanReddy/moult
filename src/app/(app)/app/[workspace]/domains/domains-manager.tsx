@@ -76,9 +76,9 @@ function RecordsTable({ records, caption }: { records: DnsRow[]; caption: string
   );
 }
 
-function DomainCard({ workspaceSlug, domain }: { workspaceSlug: string; domain: Domain }) {
+function DomainCard({ workspaceSlug, domain, paused }: { workspaceSlug: string; domain: Domain; paused: boolean }) {
   const [checking, setChecking] = useState(false);
-  const status = STATUS[domain.status];
+  const status = paused ? ({ label: "Paused", tone: "neutral" } as const) : STATUS[domain.status];
 
   async function check() {
     setChecking(true);
@@ -105,7 +105,7 @@ function DomainCard({ workspaceSlug, domain }: { workspaceSlug: string; domain: 
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {domain.status !== "failed" ? (
+          {domain.status !== "failed" && !paused ? (
             <Button variant="secondary" size="sm" loading={checking} onClick={check}>
               <RefreshCw aria-hidden /> Check now
             </Button>
@@ -176,7 +176,7 @@ function DomainCard({ workspaceSlug, domain }: { workspaceSlug: string; domain: 
   );
 }
 
-export function DomainsManager({ workspaceSlug, domains }: { workspaceSlug: string; domains: Domain[] }) {
+export function DomainsManager({ workspaceSlug, domains, available }: { workspaceSlug: string; domains: Domain[]; /** Whether the plan includes a custom domain. */ available: boolean }) {
   const [hostname, setHostname] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -184,10 +184,10 @@ export function DomainsManager({ workspaceSlug, domains }: { workspaceSlug: stri
   return (
     <div className="flex flex-col gap-4">
       {domains.map((domain) => (
-        <DomainCard key={domain.id} workspaceSlug={workspaceSlug} domain={domain} />
+        <DomainCard key={domain.id} workspaceSlug={workspaceSlug} domain={domain} paused={!available} />
       ))}
 
-      {domains.length === 0 ? (
+      {available && domains.length === 0 ? (
         <Card>
           <EmptyState icon={<Globe />} title="No custom domain yet" description="Use a subdomain you own, like updates.example.com. You’ll add two DNS records; it usually takes a few minutes." />
           <form

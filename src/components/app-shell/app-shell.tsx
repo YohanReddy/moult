@@ -2,6 +2,7 @@
 
 import { Dialog as DialogPrimitive } from "radix-ui";
 import {
+  ChartLine,
   Check,
   ChevronsUpDown,
   Code,
@@ -19,6 +20,7 @@ import {
   Search,
   Settings,
   Shapes,
+  Sparkles,
   Tags,
   Users,
   X,
@@ -45,6 +47,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/cn";
+import { CommandRegistry, type PageCommands } from "./page-commands";
 
 const icons = {
   updates: LayoutList,
@@ -52,6 +55,7 @@ const icons = {
   categories: Shapes,
   tags: Tags,
   collections: Library,
+  analytics: ChartLine,
   subscribers: Users,
   audit: ScrollText,
   appearance: Paintbrush,
@@ -209,6 +213,7 @@ export function AppShell({ children, ...props }: AppShellProps) {
   const router = useRouter();
   const [commandOpen, setCommandOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pageCommands, setPageCommands] = useState<PageCommands | null>(null);
   const [creating, startCreating] = useTransition();
   const { workspace, workspaces, nav, site, newUpdate } = props;
 
@@ -268,7 +273,9 @@ export function AppShell({ children, ...props }: AppShellProps) {
             <Search aria-hidden />
           </Button>
         </header>
-        <main className="flex-1">{children}</main>
+        <main className="flex-1">
+          <CommandRegistry value={setPageCommands}>{children}</CommandRegistry>
+        </main>
       </div>
 
       <CommandDialog open={commandOpen} onOpenChange={setCommandOpen}>
@@ -280,6 +287,15 @@ export function AppShell({ children, ...props }: AppShellProps) {
               <CommandItem icon={<FilePlus2 aria-hidden />} disabled={creating} onSelect={run(() => startCreating(newUpdate))}>
                 New update
               </CommandItem>
+            </CommandGroup>
+          ) : null}
+          {pageCommands ? (
+            <CommandGroup heading={pageCommands.heading}>
+              {pageCommands.commands.map((command) => (
+                <CommandItem key={command.label} icon={<Sparkles aria-hidden />} onSelect={run(command.run)}>
+                  {command.label}
+                </CommandItem>
+              ))}
             </CommandGroup>
           ) : null}
           <CommandGroup heading="Go to">

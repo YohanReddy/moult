@@ -16,6 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { PlanNotice } from "@/components/app-shell/plan-notice";
 import { EmptyState } from "@/components/ui/feedback";
 import { Field, FieldError, FieldHint, Input, Label, Textarea } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -39,6 +40,8 @@ type Product = {
   visibility: "public" | "hidden";
   isDefault: boolean;
   archived: boolean;
+  /** Past the plan's limit: read-only. */
+  locked: boolean;
   logoAssetId: string | null;
   logoUrl: string | null;
 };
@@ -239,6 +242,10 @@ export function ProductsManager({ workspaceSlug, canManage, products }: { worksp
         ) : null}
       </div>
 
+      {products.some((product) => product.locked) ? (
+        <PlanNotice>Products past your plan’s limit are read-only. Their updates stay on your changelog. To edit one, make it the default, archive another product, or upgrade.</PlanNotice>
+      ) : null}
+
       {visible.length === 0 ? (
         <div className="rounded-lg border bg-surface">
           <EmptyState icon={<Package aria-hidden />} title="No active products" description="Restore an archived product or create a new one." />
@@ -254,6 +261,7 @@ export function ProductsManager({ workspaceSlug, canManage, products }: { worksp
                   {product.isDefault ? <Badge tone="accent">Default</Badge> : null}
                   {product.visibility === "hidden" ? <Badge tone="outline">Hidden</Badge> : null}
                   {product.archived ? <Badge tone="neutral">Archived</Badge> : null}
+                  {product.locked ? <Badge tone="warning">Read-only</Badge> : null}
                 </div>
                 <span className="truncate font-mono text-xs text-fg-subtle">{product.slug}</span>
                 {product.description ? <p className="line-clamp-2 text-sm text-fg-muted">{product.description}</p> : null}
@@ -266,9 +274,11 @@ export function ProductsManager({ workspaceSlug, canManage, products }: { worksp
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem icon={<Pencil aria-hidden />} onSelect={() => setEditing(product)}>
-                      Edit
-                    </DropdownMenuItem>
+                    {!product.locked ? (
+                      <DropdownMenuItem icon={<Pencil aria-hidden />} onSelect={() => setEditing(product)}>
+                        Edit
+                      </DropdownMenuItem>
+                    ) : null}
                     {!product.isDefault && !product.archived ? (
                       <DropdownMenuItem icon={<Star aria-hidden />} onSelect={() => act(() => setDefaultProductAction(workspaceSlug, product.id), `${product.name} is now the default`)}>
                         Make default

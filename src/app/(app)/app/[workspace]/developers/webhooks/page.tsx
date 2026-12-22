@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { Webhook } from "lucide-react";
 import Link from "next/link";
+import { PlanNotice } from "@/components/app-shell/plan-notice";
 import { Badge } from "@/components/ui/badge";
 import { Card, EmptyState } from "@/components/ui/feedback";
+import { plans } from "@/server/billing/plans";
 import { listEndpoints, MAX_ENDPOINTS } from "@/server/services/webhooks";
 import { requireDeveloper } from "../access";
 import { PageHeader } from "../page-header";
@@ -14,14 +16,16 @@ export const metadata: Metadata = { title: "Webhooks" };
 export default async function WebhooksPage({ params }: PageProps<"/app/[workspace]/developers/webhooks">) {
   const { user, access } = await requireDeveloper((await params).workspace, "/webhooks");
   const endpoints = await listEndpoints(user.id, access.id);
+  const included = plans[access.plan].features.webhooks;
   return (
     <>
       <PageHeader title="Webhooks" docs={{ href: "/docs/webhooks", label: "Read the webhook docs" }} action={
           // Always mounted, in this one place: it holds the new signing secret while the list below changes.
-          <CreateEndpoint workspaceSlug={access.slug} full={endpoints.length >= MAX_ENDPOINTS} />
+          included ? <CreateEndpoint workspaceSlug={access.slug} full={endpoints.length >= MAX_ENDPOINTS} /> : undefined
         }>
         Tell your own server when an update is created, scheduled or published.
       </PageHeader>
+      {included ? null : <PlanNotice>{endpoints.length ? "Webhooks are part of the Pro plan. Yours are paused and keep their settings." : "Webhooks are part of the Pro plan."}</PlanNotice>}
       <Card>
         {endpoints.length ? (
           <ul className="flex flex-col divide-y">

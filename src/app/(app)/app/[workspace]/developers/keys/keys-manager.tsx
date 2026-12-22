@@ -4,6 +4,7 @@ import { KeyRound, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { createApiKeyAction, revokeApiKeyAction } from "@/app/(app)/app/developer-actions";
+import { PlanNotice } from "@/components/app-shell/plan-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -105,9 +106,9 @@ function CreateKey({ workspaceSlug, onCreated }: { workspaceSlug: string; onCrea
   );
 }
 
-export function KeysManager({ workspaceSlug, keys }: { workspaceSlug: string; keys: ApiKey[] }) {
+export function KeysManager({ workspaceSlug, keys, available }: { workspaceSlug: string; keys: ApiKey[]; /** Whether the plan includes the API. */ available: boolean }) {
   const [secret, setSecret] = useState<string | null>(null);
-  const create = <CreateKey workspaceSlug={workspaceSlug} onCreated={setSecret} />;
+  const create = available ? <CreateKey workspaceSlug={workspaceSlug} onCreated={setSecret} /> : undefined;
 
   async function revoke(key: ApiKey) {
     const result = await revokeApiKeyAction(workspaceSlug, key.id);
@@ -120,6 +121,7 @@ export function KeysManager({ workspaceSlug, keys }: { workspaceSlug: string; ke
       <PageHeader title="API keys" docs={{ href: "/docs/api", label: "Read the API docs" }} action={keys.length ? create : undefined}>
         Let scripts, CI and other tools work with this workspace.
       </PageHeader>
+      {available ? null : <PlanNotice>{keys.length ? "The API is part of the Pro plan. Your keys are kept, but don’t work right now." : "The API is part of the Pro plan."}</PlanNotice>}
       <SecretDialog title="Copy your API key" description="This is the only time it is shown. Keep it somewhere safe, like your CI's secrets." label="API key" secret={secret} onClose={() => setSecret(null)} />
       {keys.length ? (
         <Card>

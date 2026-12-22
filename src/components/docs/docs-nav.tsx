@@ -11,6 +11,8 @@ const pages = [
   { href: "/docs/github", label: "GitHub" },
   { href: "/docs/files", label: "Files, import and export" },
   { href: "/docs/guides/subdirectory", label: "Subdirectory hosting" },
+  { href: "/docs/ai", label: "AI" },
+  { href: "/docs/privacy", label: "Analytics and privacy" },
 ];
 
 export function DocsNav() {

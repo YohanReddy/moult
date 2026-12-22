@@ -6,7 +6,6 @@ import { parseMdx } from "@moult/mdx";
 import { requireWorkspace } from "@/server/auth/session";
 import { getSiteTheme } from "@/server/services/site";
 import { getUpdate } from "@/server/services/updates";
-import { env } from "@/lib/env";
 
 export const metadata: Metadata = { title: "Preview", robots: { index: false, follow: false } };
 
@@ -27,7 +26,7 @@ export default async function PreviewPage({ params }: PageProps<"/app/[workspace
           Back to editor
         </a>
       </div>
-      <SiteFrame name={access.name} homeHref={editorHref} theme={site.theme} images={site.images} stylesheet={site.stylesheet} badgeHref={env.APP_URL}>
+      <SiteFrame name={access.name} homeHref={editorHref} theme={site.theme} images={site.images} stylesheet={site.stylesheet} badgeHref={site.badgeHref}>
         <UpdateArticle
           update={{ ...update, publishedAt: update.publishedAt ?? new Date(), tree: parsed.ok ? parsed.tree : null }}
           homeHref={editorHref}
