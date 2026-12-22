@@ -1,8 +1,10 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { z } from "zod";
-import { parseMdx, plainText } from "@/lib/mdx";
+import { env } from "@/lib/env";
+import { parseMdx, plainText } from "@moult/mdx";
 import { prefixTsQuery, searchTerms, snippet } from "@/lib/site-search";
+import { widgetColors } from "@/lib/tokens/widget";
 import { themeStylesheet } from "@/lib/theme/style";
 import { selectThemeRow } from "@/server/db/queries/theme";
 import {
@@ -22,7 +24,8 @@ import {
   type FeedCursor,
 } from "@/server/db/queries/site";
 import { siteTag, tenantTag } from "@/server/cache-tags";
-import { siteLocation } from "@/server/site-url";
+import { absoluteUrl, siteLocation } from "@/server/site-url";
+import { loadSubscribeInfo } from "./subscriptions";
 import { resolveThemeImages, themeFromRow } from "./theme";
 
 /**
@@ -61,6 +64,47 @@ export async function getSiteFilters(workspaceId: string) {
   cacheTag(siteTag(workspaceId));
   cacheLife("hours");
   return selectSiteFilters(workspaceId);
+}
+
+const WIDGET_ITEMS = 10;
+
+/** Everything the in-app widget shows: the latest updates, how to subscribe, and the site's colors. */
+export async function getWidgetData(tenant: SiteTenant, productSlug?: string) {
+  "use cache";
+  cacheTag(siteTag(tenant.id));
+  cacheLife("hours");
+  const product = productSlug ? await selectProductBySlug(tenant.id, productSlug) : null;
+  const [page, theme, info] = await Promise.all([
+    productSlug && !product ? { items: [] } : selectFeedPage(tenant.id, { productId: product?.id, limit: WIDGET_ITEMS }),
+    selectThemeRow(tenant.id),
+    loadSubscribeInfo(tenant.id),
+  ]);
+  const { accentColor, colorMode } = themeFromRow(theme);
+  const url = (path: string) => absoluteUrl(tenant.location, path);
+  return {
+    site: { name: tenant.name, url: url("/"), badgeUrl: env.APP_URL },
+    theme: { mode: colorMode, light: widgetColors(accentColor, "light"), dark: widgetColors(accentColor, "dark") },
+    updates: page.items.map((update) => ({
+      id: update.id,
+      title: update.title,
+      summary: update.summary,
+      url: url(`/${update.slug}`),
+      date: update.publishedAt.toISOString(),
+      publishedAt: (update.wentLiveAt ?? update.publishedAt).toISOString(),
+      product: update.productName,
+      category: update.categoryName,
+      version: update.version,
+    })),
+    subscribe: info ? { statement: info.statement.text, privacyPolicyUrl: info.privacyPolicyUrl, products: info.products.map(({ id, name }) => ({ id, name })) } : null,
+  };
+}
+
+/** What the subscribe form shows, or null while the workspace has no sender details. */
+export async function getSubscribeInfo(workspaceId: string) {
+  "use cache";
+  cacheTag(siteTag(workspaceId));
+  cacheLife("hours");
+  return loadSubscribeInfo(workspaceId);
 }
 
 export const FEED_PAGE_SIZE = 20;

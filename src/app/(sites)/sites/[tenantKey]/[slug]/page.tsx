@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { SubscribeForm } from "@/components/site/subscribe-form";
 import { UpdateArticle } from "@/components/site/update-views";
-import { plainText } from "@/lib/mdx";
-import { getSiteUpdate } from "@/server/services/site";
+import { plainText } from "@moult/mdx";
+import { getSiteUpdate, getSubscribeInfo } from "@/server/services/site";
 import { loadSite } from "../data";
 import { JsonLd } from "../json-ld";
 
@@ -47,6 +48,7 @@ export async function generateMetadata({ params }: PageProps<"/sites/[tenantKey]
 
 export default async function SiteUpdatePage({ params }: PageProps<"/sites/[tenantKey]/[slug]">) {
   const { site, update } = await load(params);
+  const subscribe = await getSubscribeInfo(site.tenant.id);
   return (
     <>
       <JsonLd
@@ -74,6 +76,11 @@ export default async function SiteUpdatePage({ params }: PageProps<"/sites/[tena
         tags={update.tags}
         related={update.related}
         hrefFor={(slug) => site.href(`/${slug}`)}
+        subscribe={
+          subscribe ? (
+            <SubscribeForm action={site.href("/subscribe/submit")} products={subscribe.products} statement={subscribe.statement.text} privacyPolicyUrl={subscribe.privacyPolicyUrl} />
+          ) : null
+        }
       />
     </>
   );

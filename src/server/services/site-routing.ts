@@ -9,6 +9,7 @@ import {
   selectTenant,
   type Tenant,
 } from "@/server/db/queries/site";
+import { selectEmailSettings } from "@/server/db/queries/email-settings";
 import { selectThemeRow } from "@/server/db/queries/theme";
 import { siteLocation, sitePath, type SiteLocation } from "@/server/site-url";
 
@@ -42,6 +43,17 @@ async function resolveTenant(tenantKey: string) {
 
 /** Paths answered by route handlers, relative to the site root. They answer their own 404s. */
 const FILE_ROUTES = new Set(["/rss.xml", "/sitemap.xml", "/robots.txt", "/search.json", "/og.png", "/site-icon.png"]);
+
+/** Subscription pages and the endpoints their forms post to. The pages explain a bad link themselves. */
+const SUBSCRIPTION_ROUTES = new Set(["/subscribe/confirm", "/subscribe/confirm/submit", "/subscribe/preferences", "/subscribe/preferences/submit"]);
+
+/**
+ * Answered on every address the site has ever been reachable at, without a redirect to the
+ * canonical one. Browsers refuse redirects on the widget's cross-origin requests, and mail apps do
+ * not follow them for one-click unsubscribe, so an install snippet or an old email would break the
+ * day a custom domain is connected.
+ */
+const ANY_ADDRESS_ROUTES = new Set(["/widget.js", "/widget.json", "/subscribe/submit", "/unsubscribe"]);
 
 export type SiteRoute =
   | { kind: "rewrite"; path: string }
@@ -81,6 +93,11 @@ export async function routeSiteRequest(input: { tenantKey: string; host: string;
   if (!tenant) return { kind: "not_found", site: null };
   const location = siteLocation(tenant);
 
+  const direct = stripBasePath(input.pathname, location.basePath) ?? input.pathname;
+  // One script for every site, served as a static file. It reads its site from its own address.
+  if (direct === "/widget.js") return { kind: "rewrite", path: direct };
+  if (ANY_ADDRESS_ROUTES.has(direct)) return { kind: "rewrite", path: `/sites/${input.tenantKey}${direct}` };
+
   // Canonical address: a site with subdirectory hosting is served only under its base path; a site
   // with a custom domain only on that domain. Everything else moves there with a 308.
   const relative = stripBasePath(input.pathname, location.basePath);
@@ -101,7 +118,8 @@ export async function routeSiteRequest(input: { tenantKey: string; host: string;
     // An unknown filter is not an error: the feed shows that nothing matches.
   }
 
-  if (relative === "/" || FILE_ROUTES.has(relative)) return rewrite(relative);
+  if (relative === "/" || FILE_ROUTES.has(relative) || SUBSCRIPTION_ROUTES.has(relative)) return rewrite(relative);
+  if (relative === "/subscribe") return (await selectEmailSettings({ workspaceId: tenant.id })) ? rewrite(relative) : notFound(tenant, location);
 
   const segments = relative.split("/").filter(Boolean).map(decodeURIComponent);
   if (segments.length === 2 && segments[0] === "collections") {

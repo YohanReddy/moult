@@ -1,6 +1,7 @@
 import type { Root } from "mdast";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { CategoryLabel } from "@/components/updates/category-badge";
 import { formatDate } from "@/lib/format";
 import { MdxContent } from "./mdx-content";
@@ -96,6 +97,7 @@ export function UpdateArticle({
   tags,
   related,
   hrefFor,
+  subscribe,
 }: {
   update: SiteUpdate;
   homeHref: string;
@@ -105,6 +107,8 @@ export function UpdateArticle({
   tags?: { id: string; name: string }[];
   related?: { slug: string; title: string; productName: string; publishedAt: Date | string }[];
   hrefFor: (slug: string) => string;
+  /** The subscribe form, when the site takes subscribers. */
+  subscribe?: ReactNode;
 }) {
   return (
     <article className="mx-auto max-w-prose px-5 pt-10 pb-16 sm:px-0 sm:pt-14">
@@ -128,6 +132,15 @@ export function UpdateArticle({
             </li>
           ))}
         </ul>
+      ) : null}
+
+      {subscribe ? (
+        <section aria-labelledby="subscribe-heading" className="mt-16 flex flex-col gap-4 border-t pt-8">
+          <h2 id="subscribe-heading" className="text-lg font-medium">
+            Get the next one by email
+          </h2>
+          {subscribe}
+        </section>
       ) : null}
 
       <div className="mt-16 flex flex-col gap-10 border-t pt-8">

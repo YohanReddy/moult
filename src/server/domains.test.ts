@@ -212,5 +212,11 @@ describe("routing with a custom domain", () => {
 
     const onDomain = await routeSiteRequest({ tenantKey: domain.hostname, host: domain.hostname, pathname: "/", search: "" });
     expect(onDomain).toMatchObject({ kind: "rewrite", path: `/sites/${domain.hostname}` });
+
+    // Installed widgets and links in old emails still point at the subdomain, and cannot follow redirects.
+    const old = (pathname: string) => routeSiteRequest({ tenantKey: ws.slug, host: `${ws.slug}.localhost:3000`, pathname, search: "" });
+    expect(await old("/widget.js")).toMatchObject({ kind: "rewrite", path: "/widget.js" });
+    for (const path of ["/widget.json", "/subscribe/submit", "/unsubscribe"]) expect(await old(path)).toMatchObject({ kind: "rewrite", path: `/sites/${ws.slug}${path}` });
+    expect(await old("/subscribe/preferences")).toMatchObject({ kind: "redirect" });
   });
 });

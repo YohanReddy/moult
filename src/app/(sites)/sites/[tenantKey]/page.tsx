@@ -3,9 +3,10 @@ import { ArrowRight, Rss } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { CategoryLabel } from "@/components/updates/category-badge";
+import { SubscribeForm } from "@/components/site/subscribe-form";
 import { FeedEntry } from "@/components/site/update-views";
 import { cn } from "@/lib/cn";
-import { getFeedPage, getSiteFilters } from "@/server/services/site";
+import { getFeedPage, getSiteFilters, getSubscribeInfo } from "@/server/services/site";
 import { loadSite } from "./data";
 import { JsonLd } from "./json-ld";
 
@@ -45,7 +46,7 @@ export default async function SiteFeed({ params, searchParams }: PageProps<"/sit
   const { tenantKey } = await params;
   const search = readSearch(await searchParams);
   const { tenant, theme, href, absolute } = await loadSite(tenantKey);
-  const [page, filters] = await Promise.all([getFeedPage(tenant.id, search), getSiteFilters(tenant.id)]);
+  const [page, filters, subscribe] = await Promise.all([getFeedPage(tenant.id, search), getSiteFilters(tenant.id), getSubscribeInfo(tenant.id)]);
   const filtered = Boolean(search.product || search.category);
   const filterHref = (next: Search) => href(`/${query({ product: next.product, category: next.category })}`);
   const nextPath = page.nextCursor ? `/${query({ ...search, cursor: page.nextCursor })}` : null;
@@ -67,6 +68,11 @@ export default async function SiteFeed({ params, searchParams }: PageProps<"/sit
       <div className="flex max-w-2xl flex-col gap-3 pb-8">
         <h1 className="font-site-display text-3xl font-medium tracking-tight text-balance">{theme.headline ?? `What’s new in ${tenant.name}`}</h1>
         <p className="text-lg text-fg-muted text-pretty">{theme.tagline ?? "New features, improvements and fixes, as they ship."}</p>
+        {subscribe && !search.cursor ? (
+          <div className="py-2">
+            <SubscribeForm action={href("/subscribe/submit")} products={subscribe.products} statement={subscribe.statement.text} privacyPolicyUrl={subscribe.privacyPolicyUrl} />
+          </div>
+        ) : null}
         <a href={rssHref} className="inline-flex w-fit items-center gap-1.5 text-sm text-fg-muted hover:text-fg">
           <Rss className="size-4" aria-hidden /> {page.product ? `RSS feed for ${page.product.name}` : "RSS feed"}
         </a>
