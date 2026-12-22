@@ -4,7 +4,7 @@ Publishing infrastructure for product updates. Specs, decisions and progress liv
 
 ## Requirements
 - Node.js 22+ and pnpm
-- Postgres 17, through Docker (`pnpm dev:up`) or a local install
+- Postgres 18 with [pgvector](https://github.com/pgvector/pgvector), through Docker (`pnpm dev:up`) or a local install (`brew install postgresql@18 pgvector`)
 
 ## Setup
 ```bash
@@ -16,7 +16,7 @@ pnpm db:seed                      # optional demo workspace "Halyard"
 pnpm dev
 ```
 
-Without Docker, create the role and databases from `scripts/postgres-init.sql` in your own Postgres, then run `pnpm db:migrate && pnpm db:migrate:test`. The app role must not be a superuser: row level security does not apply to superusers.
+Without Docker, create the role and databases from `scripts/postgres-init.sql` in your own Postgres, as a superuser, then run `pnpm db:migrate && pnpm db:migrate:test`. The app role must not be a superuser: row level security does not apply to superusers.
 
 - Dashboard: http://localhost:3000
 - Public changelogs: http://&lt;workspace-slug&gt;.localhost:3000 (the seed creates http://halyard.localhost:3000)
@@ -49,6 +49,12 @@ Production needs `EMAIL_TRANSPORT=resend` with `RESEND_API_KEY` and `RESEND_WEBH
 
 To try the widget, put `<script src="http://halyard.localhost:3000/widget.js" async></script>` on any local page. Options are at `/docs/widget`.
 
+### Billing
+Without the `DODO_PAYMENTS_*` variables, every workspace outside production has every Pro feature. `.env.test` needs any values for `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY` (starting with `whsec_`) and `DODO_PAYMENTS_PRODUCT_PRO`, because the tests check the limits. Setup and going live: `moult-docs/docs/billing-runbook.md`.
+
+### AI
+Set `AI_MODEL` (and `AI_EMBEDDING_MODEL` for links to similar updates) with an `AI_GATEWAY_API_KEY`, then turn AI on in Settings. Without `AI_MODEL`, AI appears nowhere. Tests never call a real model.
+
 ### Developer platform
 The dashboard's Developers section has API keys, webhooks, GitHub, and import and export. Docs are at `/docs/api`, `/docs/webhooks`, `/docs/cli`, `/docs/github` and `/docs/files`.
 
@@ -77,7 +83,7 @@ MOULT_API_URL=http://localhost:3000 MOULT_API_KEY=<key> node packages/cli/dist/m
 |---|---|
 | `pnpm typecheck` | Route type generation, then `tsc` |
 | `pnpm lint` | ESLint, including token and data-access rules |
-| `pnpm test` | Vitest: MDX round-trip corpus, tokens, workflow and role matrix, cross-tenant isolation, publishing services, REST API, webhooks, import and export, GitHub, CLI, subscribing, sending and delivery events (needs `moult_test`) |
-| `pnpm e2e` | Playwright against the dev server: screenshots, axe, signup-to-live, review-to-schedule, appearance, search, redirects, custom domain, subdirectory, developer platform, email and widget flows. `PORT=3001 pnpm e2e` runs it on another port |
+| `pnpm test` | Vitest: MDX round-trip corpus, tokens, workflow and role matrix, cross-tenant isolation, publishing services, REST API, webhooks, import and export, GitHub, CLI, subscribing, sending and delivery events, billing, analytics, AI (needs `moult_test`) |
+| `pnpm e2e` | Playwright against the dev server: screenshots, axe, signup-to-live, review-to-schedule, appearance, search, redirects, custom domain, subdirectory, developer platform, email, widget, billing, analytics and AI flows, and the whole path from sign-up to analytics. `PORT=3001 pnpm e2e` runs it on another port |
 | `pnpm lighthouse` | Production build on port 3100, Lighthouse CI on the seeded public site. Pass `--collect.url=...` to check another site |
 | `pnpm gate:grep` | No TODO, FIXME, placeholder, lorem or mock in `src/` |

@@ -69,7 +69,7 @@ With Cache Components a page's prerendered shell is sent with `200` before rende
 Cost to revisit at scale: the per-request reads. Options then are an edge key-value copy of published slugs written on publish, or `generateStaticParams` for published slugs.
 
 ## D20. Local Postgres (Phase 1)
-Postgres 17, either from `docker compose` (`pnpm dev:up`) or a local install (Homebrew on the reference machine). In both, the app connects as `moult`, a role with no SUPERUSER and no BYPASSRLS, because superusers silently skip row level security. `scripts/postgres-init.sql` creates that role and the `moult` and `moult_test` databases. `tenancy.test.ts` asserts the role cannot bypass RLS.
+Postgres 18 with pgvector (17 until Phase 6, see D61), either from `docker compose` (`pnpm dev:up`) or a local install (Homebrew on the reference machine). In both, the app connects as `moult`, a role with no SUPERUSER and no BYPASSRLS, because superusers silently skip row level security. `scripts/postgres-init.sql` creates that role and the `moult` and `moult_test` databases. `tenancy.test.ts` asserts the role cannot bypass RLS.
 
 ## D21. Email transport in development (Phase 1)
 `EMAIL_TRANSPORT=outbox` writes each email as JSON to `.data/outbox/` (gitignored). Tests and Playwright read verification and invitation links from there. Env validation refuses the outbox when `NODE_ENV=production`, so a production build cannot silently drop mail. `pnpm lighthouse` builds for production with the Resend transport and an unused key, since public pages send no email. Mailpit is not needed until Phase 4 sends real templates.
@@ -236,3 +236,42 @@ Dependency `@react-email/render` only: React Email's renderer and plain-text con
 - `public/widget.js` is one hand-written file with no build step or dependencies. It finds its site from its own address, draws in a shadow root with a constructable stylesheet (so it works under a policy that refuses inline styles), and inserts text only, never markup.
 - `/widget.js`, `/widget.json`, `/subscribe/submit` and `/unsubscribe` answer on every address a site has had, without the redirect to the canonical one. Browsers refuse redirects on these cross-site requests, and mail apps do not follow them.
 - The panel is a non-modal dialog: focus moves in and back, Escape and a click outside close it. It stores one date in `localStorage` and sets no cookies.
+
+## D53. Plans and access (Phase 6)
+- Plans, limits and the price shown live in `src/server/billing/plans.ts`. `assertWithinPlan()` is the one check, and it reads the plan from `subscriptions`. The numbers are proposals until the owner confirms them.
+- Without Dodo keys outside production, billing is off and every workspace has every feature, so local work needs no account. Production refuses to start without them.
+- After a downgrade nothing is deleted. Products, members and subscribers past the limit become read-only or get no email; custom domains, API, webhooks and GitHub pause. Updates already scheduled in a product past the limit still go out: people were promised them while the plan covered it.
+- A failed payment gives 7 days, counted from the first failure.
+
+## D54. Dodo through its plain SDK (Phase 6)
+Dependency `dodopayments`. CLAUDE.md names `@dodopayments/nextjs`, but that adapter wraps what we need to control: raw-body verification, storing the event id in the same transaction as the change, our own rate limit and our own errors. The SDK's default is live mode, so the environment is always passed explicitly.
+
+## D55. The webhook writes, nothing else does (Phase 6)
+Events are verified on the raw body and stored by id. An event older than the last one applied is ignored, so order does not matter. A problem on our side answers with an error, and Dodo repeats the event. Returning from checkout shows a waiting state until the event arrives.
+
+## D56. Billing tables have no row level security (Phase 6)
+A webhook arrives before we know its workspace, and the job that ends plans reads all of them. Only `queries/billing.ts` and `queries/plan.ts` touch these tables, and every read for a person goes through an owner check.
+
+## D57. Analytics without cookies (Phase 6)
+- One event per page load. A visitor is a hash of address and browser with a random salt for that day. The salt is deleted when the day ends, so nobody can be followed from one day to the next. Totals over several days add up daily visitors, and the page says so.
+- Do Not Track, Global Privacy Control and bots are left out. Raw events are kept 13 months, then only daily totals.
+- Days are in UTC. An hourly job rolls finished days into `analytics_daily`; later days are counted from raw events, so numbers are never missing and never counted twice.
+- The beacon is a small client component of about 1.3 KB, not a separate script: it needs no extra request and no exception in the CSP.
+
+## D58. Text that starts with "import" or "export" (Phase 6)
+MDX reads a paragraph that begins with either word as code. A converted GitHub draft with such a line lost all its content. The stringifier now escapes them, and the corpus covers it.
+
+## D59. AI suggests, people decide (Phase 6)
+- A suggestion opens in a review panel with a diff. Applying it saves the replaced text as a revision, then adds one marked `ai`. A test walks everything the AI code can reach and fails if any of it can change a status.
+- Text from outside is marked as material between random markers, but that is not the protection. The protection is that the model has no tools, its answer goes through MDX validation, and links and images whose address was not in the source are removed.
+- Off by default, Pro only, 60 suggestions an hour per workspace. `ai_generations` records who, what, which model and how many tokens, never the text.
+- Suggestions stream from a route handler, because Server Actions run one at a time and would hold up autosave.
+
+## D60. One provider boundary (Phase 6)
+Dependency `ai` (AI SDK 7). Models are set by env as `provider/model` and reached through the Vercel AI Gateway, so changing provider is a setting. Every request asks for providers that do not train on prompts. Unit tests replace the model at `ai/model.ts`; Playwright runs the real provider code against a local stand-in.
+
+## D61. Similar updates and Postgres 18 (Phase 6)
+- Embeddings live in `update_embeddings` with a hash of the text, so only changed text is sent. A check follows each save of a draft and brings up to 50 unknown updates along.
+- The search reads every row of the workspace. An approximate index would be slower to build than it saves at this size, and filters badly by workspace.
+- The distance limit, 0.3, is a guess to be tuned with a real model.
+- pgvector's Homebrew package supports Postgres 18 and 19 only, so local Postgres moved from 17 to 18. 19.0 was too new to count on at a host. Docker uses `pgvector/pgvector:pg18`. The extension needs a superuser, so the init script turns it on; the migration does so where it may.

@@ -3,9 +3,9 @@
 Update at every milestone. Be accurate, not optimistic.
 
 ## Status
-- Current phase: Phase 5 (distribution) complete. Phase 6 is next, and ends with a review stop before go-live.
-- Phase 0 accepted 2026-12-18. Phase 1 accepted 2026-12-18. Phase 2 accepted 2026-12-19. Phase 3 accepted 2026-12-22.
-- Last quality gate run: 2026-12-22 (Phase 5, all gates, see gate log).
+- Current phase: Phase 6 (billing, analytics, AI) complete. Not launched, and not ready to: see `docs/launch-checklist.md`.
+- Phase 0 accepted 2026-12-18. Phase 1 accepted 2026-12-18. Phase 2 accepted 2026-12-19. Phase 3 accepted 2026-12-22. Phase 6 accepted 2026-12-22.
+- Last quality gate run: 2026-12-22 (Phase 6, all gates, see gate log).
 
 ## Completed functionality
 ### Phase 0
@@ -61,6 +61,12 @@ Update at every milestone. Be accurate, not optimistic.
 - **Widget:** `widget.js` with an unread count, the latest updates and a subscribe form; public `widget.json`; docs at `/docs/widget` (D52).
 - **Webhooks:** `subscriber.created` is now sent and offered.
 
+### Phase 6
+- **Billing:** Free and Pro in one typed file, checked on the server for products, members, subscribers, domains, API, webhooks, GitHub, AI and the badge. Checkout and customer portal through Dodo, a signed and idempotent webhook as the only writer of subscriptions, a 7-day grace period with an email, and read-only extras after a downgrade. Billing page, marketing home and pricing page (D53 to D56).
+- **Analytics:** views, visitors, referrers, countries, devices, searches, subscribers, email and widget numbers, for any period, plus results per update. No cookies; Do Not Track respected; `/docs/privacy` (D57).
+- **AI:** draft from notes, rewrite a GitHub draft, rewrite in the workspace's voice, title and summary, category and tags, edit a selection, translate, digest, and links to similar updates. Review panel with a diff, streaming with Stop, History marks AI text. Off by default, Pro only, limited and logged. AI cannot publish (D59 to D61).
+- **Local Postgres** moved from 17 to 18 with pgvector (D61).
+
 ## Current implementation
 - Updates have a working copy and a published revision. Public routes read only the published revision. Edits to a live update stay private until "Publish changes" (checked by hand and in `tenancy.test.ts`).
 - Development email goes to `.data/outbox/` as JSON (D21). Verification and invitation links are read from there.
@@ -70,7 +76,7 @@ Update at every milestone. Be accurate, not optimistic.
 - Locally, `DOMAINS_DRIVER=local` accepts `*.localhost` custom domains and treats their ownership record as present, so the whole domain flow runs without DNS. Production requires `DOMAINS_DRIVER=vercel` with a token and project id.
 
 ## Outstanding work
-1. Phase 6 per `prompts/phase-6.md`.
+1. The launch checklist (`docs/launch-checklist.md`). In code: the S3-compatible storage driver and error monitoring.
 2. Before the CLI docs are true for customers: publish `@moult/cli` to npm. The docs say `npx @moult/cli`, and the package is still private.
 3. A real GitHub App, an Upstash database and an Inngest account, then a run against each.
 4. A Resend account with a verified sending domain (and a second one with tracking on, if tracking is wanted), its webhook pointed at `/api/webhooks/resend`, then a real send to Gmail and Outlook inboxes to check rendering, one-click unsubscribe and spam placement.
@@ -82,8 +88,14 @@ Update at every milestone. Be accurate, not optimistic.
 - D32 themes, contrast, custom CSS and CSP, D33 public search and site features, D34 host cache TTL in Proxy, D35 subdirectory hosting, D36 custom domains, D37 redirects and other Phase 3 choices (`docs/decisions.md`).
 - D38 packages, D39 REST API, D40 keys and idempotency, D41 OpenAPI, D42 rate limiting, D43 webhooks, D44 outgoing requests and secrets, D45 import and export, D46 GitHub, D47 CLI (`docs/decisions.md`).
 - D48 subscribing, D49 sending, D50 email rendering, D51 delivery events and tracking, D52 widget (`docs/decisions.md`).
+- D53 plans and access, D54 Dodo SDK, D55 webhook, D56 billing tables, D57 analytics, D58 import and export text, D59 AI rules, D60 provider boundary, D61 similar updates and Postgres 18 (`docs/decisions.md`).
 
 ## Known limitations
+- Dodo has only been a stand-in: no real checkout, portal or webhook has run. Prices and limits are proposals.
+- No real AI model has been called. Quality of the prompts is unknown, and the limit for "similar" is a guess.
+- Uploads work on a local disk only, which rules out production on Vercel.
+- Country in analytics comes from Vercel's header, so locally it is always unknown.
+- `docker compose` with the Postgres 18 image has not been run on this machine, which uses Homebrew.
 - The GitHub integration is tested with recorded payloads and a stubbed GitHub. It has not run against a real GitHub App.
 - The Upstash limiter has not run against a real database. Tests and development use the in-memory driver.
 - Inngest jobs refused to run locally until Phase 4 (D43). Playwright now calls the real job endpoint for the webhook sweep, but no job has run on the Inngest dev server or Inngest Cloud.
@@ -120,3 +132,4 @@ Update at every milestone. Be accurate, not optimistic.
 | 2026-12-19 | Phase 3 | pass | pass | 456/456 pass (adds contrast, CSS sanitizer and XSS, theme schema and stylesheet, hostname rules, domain flow with stubbed DNS and Vercel, site visibility in search, RSS, sitemap, OG and related, redirects, subdirectory, CSP) | 41/41 pass (adds appearance preview then live, search, slug redirect, custom domain via the local driver, subdirectory through a local reverse proxy, CSP header with no violations) | 0 serious/critical on appearance, domains (pending, active, subdirectory), customized feed and update, search, subdirectory site, at 1440 and 390 | default theme and a customized theme (dark, custom accent, Inter, header and footer links, socials, custom CSS), feed and update page, 3 runs each, mobile profile: Performance 100, Accessibility 100, SEO 100, Best Practices 100 | Grep gate pass. Production build checked: assets and fonts under `/_moult/_next/static`, no CSP violations, preview redirects signed-out visitors. Screenshots in `screenshots/phase-3/` reviewed |
 | 2026-12-22 | Phase 4 | pass | pass | 726/726 pass, 77 not applicable (API contract, scope and cross-tenant tests per operation, documented examples, webhooks, SSRF, import and export, CLI bundle over HTTP, GitHub) | 48/48 pass (adds key to CLI publish to signed webhook, export and import, GitHub release to draft, audit, docs) | 0 serious/critical on all Developers screens, the editor with a source, the audit log and five docs pages, at 1440 and 390 | default theme feed and update page, 3 runs each, mobile profile: Performance 99–100, Accessibility 100, SEO 100 | Grep gate pass. Screenshots in `screenshots/phase-4/` reviewed |
 | 2026-12-22 | Phase 5 | pass | pass | 755/755 pass, 77 not applicable (adds signed links, consent, sending 230 people exactly once through crashes, lost answers, refusals and parallel runners, delivery events, suppression, subscriber dashboard, isolation) | 58/58 pass (adds subscribe to unsubscribe with and without JavaScript, abuse limits, bounce, CSV export, the widget on another origin) | 0 serious/critical on the subscribe, confirm, unsubscribe and preference pages, both emails, subscribers, sent emails, settings, editor, publish confirmation, widget and its docs, at 1440 and 390 (publish confirmation at 1440) | default theme feed, update page and `/subscribe` with the form showing, 3 runs each, mobile profile: Performance 99–100, Accessibility 100, SEO 100 | Grep gate pass. Screenshots in `screenshots/phase-5/` reviewed |
+| 2026-12-22 | Phase 6 | pass | pass | 844/844 pass, 77 not applicable (adds plan limits, webhook order and replay, grace and downgrade, analytics counts and roll-up, AI gating, logging, injection, never-publish, similar updates) | 79/79 pass (78 in one run, then the AI docs page; adds upgrade to downgrade, analytics from real visits, every AI feature, and one walkthrough from sign-up to analytics) | 0 serious/critical on billing, pricing, analytics, AI settings, review panel, similar updates and docs, at 1440 and 390 | default theme feed, update page and `/subscribe`, 3 runs each, mobile profile: Performance 99–100, Accessibility 100, SEO 100 | Grep gate pass. Run on Postgres 18. Screenshots in `screenshots/phase-6/` reviewed |

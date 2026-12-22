@@ -20,14 +20,14 @@ Read this file first in every session. Then read `SCOPE.md`, `docs/decisions.md`
 
 - Next.js 16.x App Router, React 19, TypeScript strict, Turbopack. Cache Components on (`cacheComponents: true`, `"use cache"`, `cacheTag`, `updateTag` / `revalidateTag`). Request interception lives in `proxy.ts` (Node runtime), not `middleware.ts`.
 - Tailwind CSS (current stable), shadcn/ui customized into our own design system, Lucide icons.
-- PostgreSQL + Drizzle ORM. Zod at every trust boundary.
+- PostgreSQL 18 with pgvector + Drizzle ORM. Zod at every trust boundary.
 - Auth: Better Auth. Workspaces, members, invitations, roles live in our own schema.
 - Editor: Tiptap (ProseMirror) visual mode + Monaco source mode over one MDX string.
 - Content format: MDX text, restricted to an allowlisted component set.
 - Jobs: Inngest behind `src/server/jobs`.
 - Email: Resend. Storage: S3-compatible behind `src/server/storage` (R2 default).
 - Rate limiting: Upstash Ratelimit behind `src/server/ratelimit`.
-- Payments: Dodo Payments via `@dodopayments/nextjs` (checkout sessions, customer portal, webhooks).
+- Payments: Dodo Payments via the `dodopayments` SDK (checkout sessions, customer portal, webhooks), see D54.
 - AI: Vercel AI SDK, provider configurable by env. AI output is always a draft and never auto-publishes.
 - Tests: Vitest (unit), Playwright (e2e, a11y, screenshots), Lighthouse CI.
 - Hosting: Vercel.
