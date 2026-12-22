@@ -1,10 +1,11 @@
 import "server-only";
 import { z } from "zod";
 import { diffLines } from "@/lib/diff";
-import { canonicalizeMdx, type MdxIssue } from "@/lib/mdx";
+import { canonicalizeMdx, type MdxIssue } from "@moult/mdx";
 import { contentSlugProblem, slugify } from "@/lib/slug";
 import { isLive, nextStatus, statusLabels, TRANSITIONS, UPDATE_STATUSES, type Transition } from "@/lib/workflow";
-import { AppError } from "@/server/errors";
+import type { Actor } from "@/server/actor";
+import { AppError, ContentError } from "@/server/errors";
 import { dispatch } from "@/server/jobs/dispatch";
 import { findMemberRole, isUniqueViolation } from "@/server/db/queries/workspaces";
 import { selectTagIds, selectUpdateFieldTargets } from "@/server/db/queries/taxonomy";
@@ -66,8 +67,8 @@ const encodeCursor = (cursor: { value: string; id: string }) => Buffer.from(JSON
 export const PAGE_SIZE = 50;
 
 /** One page of the updates table. Unknown or malformed filter values are ignored, never trusted. */
-export async function listUpdates(userId: string, workspaceId: string, query: UpdateListQuery = {}) {
-  await authorizeAction(userId, workspaceId, "update.read");
+export async function listUpdates(actor: Actor, workspaceId: string, query: UpdateListQuery = {}) {
+  await authorizeAction(actor, workspaceId, "update.read");
   const q = listSchema.parse(query);
   const filters: ListFilters = {
     view: q.view,
@@ -89,8 +90,8 @@ export async function listUpdates(userId: string, workspaceId: string, query: Up
 
 /* ------------------------------------------------------------------ Single update */
 
-export async function getUpdate(userId: string, workspaceId: string, updateId: string) {
-  await authorizeAction(userId, workspaceId, "update.read");
+export async function getUpdate(actor: Actor, workspaceId: string, updateId: string) {
+  await authorizeAction(actor, workspaceId, "update.read");
   if (!isUuid(updateId)) return null;
   const [update, published] = await Promise.all([
     selectUpdate({ workspaceId }, updateId),
@@ -99,17 +100,19 @@ export async function getUpdate(userId: string, workspaceId: string, updateId: s
   return update ? { ...update, published } : null;
 }
 
-function draftSlug(title: string) {
+export function draftSlug(title: string) {
   // A random suffix keeps draft slugs unique until the author sets a real one.
   return `${slugify(title) || "update"}-${crypto.randomUUID().slice(0, 6)}`;
 }
 
-export async function createDraft(userId: string, workspaceId: string, input?: { title?: string; contentMdx?: string }) {
-  await authorizeAction(userId, workspaceId, "update.create");
+export async function createDraft(actor: Actor, workspaceId: string, input?: { title?: string; contentMdx?: string }) {
+  await authorizeAction(actor, workspaceId, "update.create");
   const title = input?.title?.trim() || "Untitled update";
   const canonical = canonicalizeMdx(input?.contentMdx ?? "");
   if (!canonical.ok) throw new AppError("invalid", canonical.issues[0].message);
-  return insertDraft({ workspaceId }, userId, { title, slug: draftSlug(title), contentMdx: canonical.mdx });
+  const row = await insertDraft({ workspaceId }, actor, { title, slug: draftSlug(title), contentMdx: canonical.mdx });
+  if (!row) throw new Error("A draft without a source key is always inserted");
+  return row;
 }
 
 const draftSchema = z.object({
@@ -137,8 +140,39 @@ export type SaveDraftResult = { savedAt: string; mdx: string } | { issues: MdxIs
  * Autosave target. Invalid MDX is not saved: the editor shows the issues and keeps the text
  * locally until it validates, so the stored content is always renderable.
  */
-export async function saveDraft(userId: string, workspaceId: string, updateId: string, input: DraftInput): Promise<SaveDraftResult> {
-  await authorizeAction(userId, workspaceId, "update.edit");
+export async function saveDraft(actor: Actor, workspaceId: string, updateId: string, input: DraftInput): Promise<SaveDraftResult> {
+  await authorizeAction(actor, workspaceId, "update.edit");
+  const { values, tagList } = await checkDraft(workspaceId, input, updateId);
+  const canonical = canonicalizeMdx(values.contentMdx);
+  if (!canonical.ok) return { issues: canonical.issues };
+  const row = await uniqueSlug(() => writeDraft({ workspaceId }, actor, updateId, { ...values, contentMdx: canonical.mdx }, tagList));
+  if (!row) throw new AppError("not_found", "Update not found.");
+  return { savedAt: row.updatedAt.toISOString(), mdx: canonical.mdx };
+}
+
+/** Creates a draft with every field set at once, for the API. */
+export async function createFullDraft(actor: Actor, workspaceId: string, input: DraftInput) {
+  await authorizeAction(actor, workspaceId, "update.create");
+  const { values, tagList } = await checkDraft(workspaceId, input);
+  const canonical = canonicalizeMdx(values.contentMdx);
+  if (!canonical.ok) throw new ContentError(canonical.issues);
+  const { tags, ...columns } = values;
+  const row = await uniqueSlug(() => insertDraft({ workspaceId }, actor, { ...columns, contentMdx: canonical.mdx }, tagList));
+  if (!row) throw new Error("A draft without a source key is always inserted");
+  return row;
+}
+
+async function uniqueSlug<T>(write: () => Promise<T>) {
+  try {
+    return await write();
+  } catch (error) {
+    if (isUniqueViolation(error, "updates_workspace_slug_idx")) throw new AppError("conflict", "Another update already uses this slug.", "slug");
+    throw error;
+  }
+}
+
+/** Field rules and references shared by every way of writing a draft. MDX is checked by the callers. */
+async function checkDraft(workspaceId: string, input: DraftInput, updateId?: string) {
   const parsed = draftSchema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -151,22 +185,16 @@ export async function saveDraft(userId: string, workspaceId: string, updateId: s
   const targets = await selectUpdateFieldTargets({ workspaceId }, { productId: values.productId, categoryId: values.categoryId });
   if (!targets.product) throw new AppError("invalid", "Choose a product.", "productId");
   if (values.categoryId && !targets.category) throw new AppError("invalid", "Choose a category.", "categoryId");
-  if (values.authorId && !(await findMemberRole(workspaceId, values.authorId))) throw new AppError("invalid", "The author must be a member.", "authorId");
-
-  const tagList = dedupeTags(values.tags);
-  const canonical = canonicalizeMdx(values.contentMdx);
-  if (!canonical.ok) return { issues: canonical.issues };
-  try {
-    const row = await writeDraft({ workspaceId }, userId, updateId, { ...values, contentMdx: canonical.mdx }, tagList);
-    if (!row) throw new AppError("not_found", "Update not found.");
-    return { savedAt: row.updatedAt.toISOString(), mdx: canonical.mdx };
-  } catch (error) {
-    if (isUniqueViolation(error, "updates_workspace_slug_idx")) throw new AppError("conflict", "Another update already uses this slug.", "slug");
-    throw error;
+  if (values.authorId && !(await findMemberRole(workspaceId, values.authorId))) {
+    // Someone who left stays credited on what they wrote; they just cannot be picked anew.
+    const current = updateId && isUuid(updateId) ? await selectUpdate({ workspaceId }, updateId) : null;
+    if (current?.authorId !== values.authorId) throw new AppError("invalid", "The author must be a member.", "authorId");
   }
+
+  return { values, tagList: dedupeTags(values.tags) };
 }
 
-function dedupeTags(names: string[]) {
+export function dedupeTags(names: string[]) {
   const bySlug = new Map<string, { name: string; slug: string }>();
   for (const name of names) {
     const slug = slugify(name, 40);
@@ -200,11 +228,11 @@ function assertPublishable(update: { title: string; contentMdx: string }) {
  * this transition (including the review setting), and the content when it is about to go live.
  * Returns whether the public site changed, so the caller can invalidate its cache.
  */
-export async function transitionUpdate(userId: string, workspaceId: string, updateId: string, input: TransitionInput, now = new Date()) {
+export async function transitionUpdate(actor: Actor, workspaceId: string, updateId: string, input: TransitionInput, now = new Date()) {
   const parsed = transitionSchema.safeParse(input);
   if (!parsed.success) throw new AppError("invalid", parsed.error.issues[0].message);
   const { transition, note, scheduledFor } = parsed.data;
-  const access = await loadAccess(userId, workspaceId);
+  const access = await loadAccess(actor, workspaceId);
   const [state] = isUuid(updateId) ? await selectUpdateState({ workspaceId }, [updateId]) : [];
   if (!state || state.deletedAt) throw new AppError("not_found", "Update not found.");
 
@@ -223,7 +251,7 @@ export async function transitionUpdate(userId: string, workspaceId: string, upda
     if (when.getTime() > now.getTime() + MAX_SCHEDULE_AHEAD_MS) throw new AppError("invalid", "Pick a time within the next year.", "scheduledFor");
   }
 
-  const row = await applyStatusChange({ workspaceId }, userId, updateId, { transition, from: state.status, to, note, scheduledFor: when });
+  const row = await applyStatusChange({ workspaceId }, actor, updateId, { transition, from: state.status, to, note, scheduledFor: when });
   if (!row) throw new AppError("conflict", "Someone changed this update just now. Reload and try again.");
   if (to === "scheduled" && when) {
     await dispatch({ name: "update/scheduled", data: { workspaceId, updateId, scheduledFor: when.toISOString() } });
@@ -233,27 +261,27 @@ export async function transitionUpdate(userId: string, workspaceId: string, upda
 
 /* ------------------------------------------------------------------ Trash and duplicate */
 
-export async function trashUpdate(userId: string, workspaceId: string, updateId: string) {
-  const access = await loadAccess(userId, workspaceId);
+export async function trashUpdate(actor: Actor, workspaceId: string, updateId: string) {
+  const access = await loadAccess(actor, workspaceId);
   const [state] = isUuid(updateId) ? await selectUpdateState({ workspaceId }, [updateId]) : [];
   if (!state || state.deletedAt) throw new AppError("not_found", "Update not found.");
   assertCan(access, "update.trash", { live: isLive(state.status) });
-  const row = await setTrashed({ workspaceId }, userId, updateId, true);
+  const row = await setTrashed({ workspaceId }, actor, updateId, true);
   if (!row) throw new AppError("conflict", "Someone changed this update just now. Reload and try again.");
   return { siteChanged: state.status === "published" };
 }
 
-export async function untrashUpdate(userId: string, workspaceId: string, updateId: string) {
-  await authorizeAction(userId, workspaceId, "update.untrash");
-  const row = isUuid(updateId) ? await setTrashed({ workspaceId }, userId, updateId, false) : null;
+export async function untrashUpdate(actor: Actor, workspaceId: string, updateId: string) {
+  await authorizeAction(actor, workspaceId, "update.untrash");
+  const row = isUuid(updateId) ? await setTrashed({ workspaceId }, actor, updateId, false) : null;
   if (!row) throw new AppError("not_found", "Update not found in trash.");
 }
 
-export async function duplicateUpdate(userId: string, workspaceId: string, updateId: string) {
-  await authorizeAction(userId, workspaceId, "update.duplicate");
+export async function duplicateUpdate(actor: Actor, workspaceId: string, updateId: string) {
+  await authorizeAction(actor, workspaceId, "update.duplicate");
   const source = isUuid(updateId) ? await selectUpdate({ workspaceId }, updateId) : null;
   if (!source || source.deletedAt) throw new AppError("not_found", "Update not found.");
-  const copy = await duplicateRow({ workspaceId }, userId, updateId, draftSlug(`${source.title} copy`));
+  const copy = await duplicateRow({ workspaceId }, actor, updateId, draftSlug(`${source.title} copy`));
   if (!copy) throw new AppError("not_found", "Update not found.");
   return copy;
 }
@@ -284,11 +312,11 @@ export type BulkItemResult = { id: string; ok: true } | { id: string; ok: false;
  * permission, a status that does not allow the change) does not undo the others. Every result is
  * reported back. Ids from another workspace are simply not found.
  */
-export async function bulkUpdate(userId: string, workspaceId: string, input: BulkInput) {
+export async function bulkUpdate(actor: Actor, workspaceId: string, input: BulkInput) {
   const parsed = bulkSchema.safeParse(input);
   if (!parsed.success) throw new AppError("invalid", parsed.error.issues[0].message);
   const { ids, op } = parsed.data;
-  const access = await loadAccess(userId, workspaceId);
+  const access = await loadAccess(actor, workspaceId);
   const unique = [...new Set(ids)];
 
   // Targets are checked once, up front, so a bad product or tag fails the whole request clearly.
@@ -314,14 +342,14 @@ export async function bulkUpdate(userId: string, workspaceId: string, input: Bul
       const trashed = Boolean(state.deletedAt);
       if (op.type === "untrash") {
         if (!trashed) throw new AppError("invalid", "Not in trash.");
-        await untrashUpdate(userId, workspaceId, id);
+        await untrashUpdate(actor, workspaceId, id);
       } else if (trashed) {
         throw new AppError("invalid", "In trash. Restore it first.");
       } else if (op.type === "archive" || op.type === "restore") {
-        const result = await transitionUpdate(userId, workspaceId, id, { transition: op.type });
+        const result = await transitionUpdate(actor, workspaceId, id, { transition: op.type });
         siteChanged ||= result.siteChanged;
       } else if (op.type === "trash") {
-        const result = await trashUpdate(userId, workspaceId, id);
+        const result = await trashUpdate(actor, workspaceId, id);
         siteChanged ||= result.siteChanged;
       } else {
         const change =
@@ -332,7 +360,7 @@ export async function bulkUpdate(userId: string, workspaceId: string, input: Bul
               : op.type === "add_tag"
                 ? { addTagId: op.tagId }
                 : { removeTagId: op.tagId };
-        if (!(await setUpdateField({ workspaceId }, userId, id, change))) throw new AppError("not_found", "Not found.");
+        if (!(await setUpdateField({ workspaceId }, actor, id, change))) throw new AppError("not_found", "Not found.");
         siteChanged ||= state.status === "published";
       }
       results.push({ id, ok: true });
@@ -346,8 +374,8 @@ export async function bulkUpdate(userId: string, workspaceId: string, input: Bul
 
 /* ------------------------------------------------------------------ Revisions */
 
-export async function listRevisions(userId: string, workspaceId: string, updateId: string) {
-  await authorizeAction(userId, workspaceId, "update.read");
+export async function listRevisions(actor: Actor, workspaceId: string, updateId: string) {
+  await authorizeAction(actor, workspaceId, "update.read");
   if (!isUuid(updateId)) return [];
   return selectRevisions({ workspaceId }, updateId);
 }
@@ -356,8 +384,8 @@ export async function listRevisions(userId: string, workspaceId: string, updateI
  * Line diff of the MDX between two revisions, older first. Pass "current" as the second id to
  * compare against the working copy.
  */
-export async function compareRevisions(userId: string, workspaceId: string, updateId: string, fromId: string, toId: string | "current") {
-  await authorizeAction(userId, workspaceId, "update.read");
+export async function compareRevisions(actor: Actor, workspaceId: string, updateId: string, fromId: string, toId: string | "current") {
+  await authorizeAction(actor, workspaceId, "update.read");
   if (!isUuid(updateId) || !isUuid(fromId) || (toId !== "current" && !isUuid(toId))) throw new AppError("not_found", "Revision not found.");
   const ids = toId === "current" ? [fromId] : [fromId, toId];
   const rows = await selectRevisionContents({ workspaceId }, updateId, ids);
@@ -371,10 +399,10 @@ export async function compareRevisions(userId: string, workspaceId: string, upda
   };
 }
 
-export async function restoreRevision(userId: string, workspaceId: string, updateId: string, revisionId: string) {
-  await authorizeAction(userId, workspaceId, "update.edit");
+export async function restoreRevision(actor: Actor, workspaceId: string, updateId: string, revisionId: string) {
+  await authorizeAction(actor, workspaceId, "update.edit");
   if (!isUuid(updateId) || !isUuid(revisionId)) throw new AppError("not_found", "Revision not found.");
-  const values = await restoreRevisionRow({ workspaceId }, userId, updateId, revisionId);
+  const values = await restoreRevisionRow({ workspaceId }, actor, updateId, revisionId);
   if (!values) throw new AppError("not_found", "Revision not found.");
   return values;
 }

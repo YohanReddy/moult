@@ -1,3 +1,4 @@
+import { readBody } from "@/server/read-body";
 import { objectExists, verifyUploadGrant, writeObject } from "@/server/storage";
 
 /**
@@ -10,24 +11,9 @@ export async function PUT(request: Request) {
   if (!grant) return new Response("Upload link expired or invalid.", { status: 403 });
   if (await objectExists(grant.key)) return new Response("This upload link was already used.", { status: 409 });
 
-  const declared = Number(request.headers.get("content-length") ?? "0");
-  if (declared > grant.maxBytes) return new Response("File too large.", { status: 413 });
-  if (!request.body) return new Response("Empty upload.", { status: 400 });
-
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = request.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > grant.maxBytes) {
-      await reader.cancel();
-      return new Response("File too large.", { status: 413 });
-    }
-    chunks.push(value);
-  }
-  if (!size) return new Response("Empty upload.", { status: 400 });
-  await writeObject(grant.key, Buffer.concat(chunks));
+  const body = await readBody(request, grant.maxBytes);
+  if (!body) return new Response("File too large.", { status: 413 });
+  if (!body.byteLength) return new Response("Empty upload.", { status: 400 });
+  await writeObject(grant.key, body);
   return new Response(null, { status: 204 });
 }

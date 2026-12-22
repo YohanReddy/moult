@@ -56,25 +56,37 @@ export async function completeUpload(userId: string, workspaceId: string, input:
   if (!body) throw new AppError("invalid", "Upload not found. Try again.");
 
   try {
-    if (body.byteLength > limit.maxBytes) throw new AppError("invalid", `Images must be under ${megabytes(limit.maxBytes)}.`);
-    const image = sniffImage(body);
-    if (!image) throw new AppError("invalid", "That file is not a PNG, JPEG, GIF or WebP image.");
-    if (image.width > limit.maxSide || image.height > limit.maxSide || image.width * image.height > MAX_PIXELS) {
-      throw new AppError("invalid", `Images can be at most ${limit.maxSide} pixels on each side.`);
-    }
-    const sha256 = createHash("sha256").update(body).digest("hex");
-    const storageKey = `${workspaceId}/${sha256}.${image.ext}`;
-    if (!(await objectExists(storageKey))) await writeObject(storageKey, body);
-    const asset = await upsertAsset({ workspaceId }, userId, {
-      storageKey,
-      sha256,
-      mimeType: image.mime,
-      byteSize: body.byteLength,
-      width: image.width,
-      height: image.height,
-    });
-    return { id: asset.id, url: publicUrl(asset.storageKey), width: asset.width, height: asset.height };
+    return await storeImage(userId, workspaceId, body, input.purpose);
   } finally {
     await deleteObject(input.stagingKey);
   }
+}
+
+/** Refuses anything that is not an image within the limits of `purpose`. The bytes decide, not a name or a type. */
+export function checkImage(body: Buffer, purpose: UploadPurpose) {
+  const limit = UPLOAD_LIMITS[purpose];
+  if (body.byteLength > limit.maxBytes) throw new AppError("invalid", `Images must be under ${megabytes(limit.maxBytes)}.`);
+  const image = sniffImage(body);
+  if (!image) throw new AppError("invalid", "That file is not a PNG, JPEG, GIF or WebP image.");
+  if (image.width > limit.maxSide || image.height > limit.maxSide || image.width * image.height > MAX_PIXELS) {
+    throw new AppError("invalid", `Images can be at most ${limit.maxSide} pixels on each side.`);
+  }
+  return image;
+}
+
+/** Checks and stores an image. Callers authorize first. */
+export async function storeImage(userId: string, workspaceId: string, body: Buffer, purpose: UploadPurpose) {
+  const image = checkImage(body, purpose);
+  const sha256 = createHash("sha256").update(body).digest("hex");
+  const storageKey = `${workspaceId}/${sha256}.${image.ext}`;
+  if (!(await objectExists(storageKey))) await writeObject(storageKey, body);
+  const asset = await upsertAsset({ workspaceId }, userId, {
+    storageKey,
+    sha256,
+    mimeType: image.mime,
+    byteSize: body.byteLength,
+    width: image.width,
+    height: image.height,
+  });
+  return { id: asset.id, url: publicUrl(asset.storageKey), width: asset.width, height: asset.height };
 }

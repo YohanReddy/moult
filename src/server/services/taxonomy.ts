@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { PALETTE } from "@/lib/palette";
 import { contentSlugProblem, slugify } from "@/lib/slug";
+import type { Actor } from "@/server/actor";
 import { AppError } from "@/server/errors";
 import { selectAsset } from "@/server/db/queries/assets";
 import { isUniqueViolation } from "@/server/db/queries/workspaces";
@@ -14,6 +15,7 @@ import {
   insertCategory,
   insertCollection,
   insertProduct,
+  insertTag,
   makeDefaultProduct,
   mergeTagRows,
   removeFromCollection,
@@ -77,8 +79,8 @@ const productSchema = z.object({
 
 export type ProductInput = z.input<typeof productSchema>;
 
-export async function listProducts(userId: string, workspaceId: string) {
-  await authorizeAction(userId, workspaceId, "update.read");
+export async function listProducts(actor: Actor, workspaceId: string) {
+  await authorizeAction(actor, workspaceId, "products.read");
   const rows = await selectProducts({ workspaceId });
   return rows.map(({ logoKey, ...row }) => ({ ...row, logoUrl: logoKey ? publicUrl(logoKey) : null }));
 }
@@ -87,38 +89,38 @@ async function checkLogo(workspaceId: string, logoAssetId: string | null) {
   if (logoAssetId && !(await selectAsset({ workspaceId }, logoAssetId))) throw new AppError("invalid", "Upload the logo again.", "logoAssetId");
 }
 
-export async function createProduct(userId: string, workspaceId: string, input: ProductInput) {
-  await authorizeAction(userId, workspaceId, "products.manage");
+export async function createProduct(actor: Actor, workspaceId: string, input: ProductInput) {
+  await authorizeAction(actor, workspaceId, "products.manage");
   const values = parse(productSchema, input);
   await checkLogo(workspaceId, values.logoAssetId);
-  return unique(() => insertProduct({ workspaceId }, userId, values), "Another product already uses this slug.");
+  return unique(() => insertProduct({ workspaceId }, actor, values), "Another product already uses this slug.");
 }
 
-export async function updateProduct(userId: string, workspaceId: string, productId: string, input: ProductInput) {
-  await authorizeAction(userId, workspaceId, "products.manage");
+export async function updateProduct(actor: Actor, workspaceId: string, productId: string, input: ProductInput) {
+  await authorizeAction(actor, workspaceId, "products.manage");
   const values = parse(productSchema, input);
   await checkLogo(workspaceId, values.logoAssetId);
-  const row = isUuid(productId) ? await unique(() => updateProductRow({ workspaceId }, userId, productId, values), "Another product already uses this slug.") : null;
+  const row = isUuid(productId) ? await unique(() => updateProductRow({ workspaceId }, actor, productId, values), "Another product already uses this slug.") : null;
   if (!row) throw new AppError("not_found", "Product not found.");
 }
 
-export async function archiveProduct(userId: string, workspaceId: string, productId: string, archived: boolean) {
-  await authorizeAction(userId, workspaceId, "products.manage");
+export async function archiveProduct(actor: Actor, workspaceId: string, productId: string, archived: boolean) {
+  await authorizeAction(actor, workspaceId, "products.manage");
   const state = isUuid(productId) ? await selectProductState({ workspaceId }, productId) : null;
   if (!state) throw new AppError("not_found", "Product not found.");
   if (state.isDefault) throw new AppError("invalid", "Make another product the default before archiving this one.");
-  await setProductArchived({ workspaceId }, userId, productId, archived);
+  await setProductArchived({ workspaceId }, actor, productId, archived);
 }
 
-export async function setDefaultProduct(userId: string, workspaceId: string, productId: string) {
-  await authorizeAction(userId, workspaceId, "products.manage");
-  if (!isUuid(productId) || !(await makeDefaultProduct({ workspaceId }, userId, productId))) {
+export async function setDefaultProduct(actor: Actor, workspaceId: string, productId: string) {
+  await authorizeAction(actor, workspaceId, "products.manage");
+  if (!isUuid(productId) || !(await makeDefaultProduct({ workspaceId }, actor, productId))) {
     throw new AppError("invalid", "Only an active product can be the default.");
   }
 }
 
-export async function deleteProduct(userId: string, workspaceId: string, productId: string) {
-  await authorizeAction(userId, workspaceId, "products.manage");
+export async function deleteProduct(actor: Actor, workspaceId: string, productId: string) {
+  await authorizeAction(actor, workspaceId, "products.manage");
   const state = isUuid(productId) ? await selectProductState({ workspaceId }, productId) : null;
   if (!state) throw new AppError("not_found", "Product not found.");
   if (state.isDefault) throw new AppError("invalid", "The default product cannot be deleted.");
@@ -129,7 +131,7 @@ export async function deleteProduct(userId: string, workspaceId: string, product
     );
   }
   try {
-    await deleteProductRow({ workspaceId }, userId, productId);
+    await deleteProductRow({ workspaceId }, actor, productId);
   } catch (error) {
     // Trashed updates still reference the product until they are purged.
     if ((error as { cause?: { code?: string } }).cause?.code === "23503") {
@@ -146,37 +148,37 @@ const categorySchema = z.object({
   color: z.enum(PALETTE),
 });
 
-export async function listCategories(userId: string, workspaceId: string) {
-  await authorizeAction(userId, workspaceId, "update.read");
+export async function listCategories(actor: Actor, workspaceId: string) {
+  await authorizeAction(actor, workspaceId, "categories.read");
   return selectCategories({ workspaceId });
 }
 
-export async function createCategory(userId: string, workspaceId: string, input: z.input<typeof categorySchema>) {
-  await authorizeAction(userId, workspaceId, "categories.manage");
+export async function createCategory(actor: Actor, workspaceId: string, input: z.input<typeof categorySchema>) {
+  await authorizeAction(actor, workspaceId, "categories.manage");
   const values = parse(categorySchema, input);
   const slug = slugify(values.name, 40);
   if (contentSlugProblem(slug)) throw new AppError("invalid", "Pick another name.", "name");
-  return unique(() => insertCategory({ workspaceId }, userId, { ...values, slug }), "A category with this name already exists.");
+  return unique(() => insertCategory({ workspaceId }, actor, { ...values, slug }), "A category with this name already exists.");
 }
 
-export async function updateCategory(userId: string, workspaceId: string, categoryId: string, input: z.input<typeof categorySchema>) {
-  await authorizeAction(userId, workspaceId, "categories.manage");
+export async function updateCategory(actor: Actor, workspaceId: string, categoryId: string, input: z.input<typeof categorySchema>) {
+  await authorizeAction(actor, workspaceId, "categories.manage");
   const values = parse(categorySchema, input);
   const slug = slugify(values.name, 40);
   if (contentSlugProblem(slug)) throw new AppError("invalid", "Pick another name.", "name");
-  const row = isUuid(categoryId) ? await unique(() => updateCategoryRow({ workspaceId }, userId, categoryId, { ...values, slug }), "A category with this name already exists.") : null;
+  const row = isUuid(categoryId) ? await unique(() => updateCategoryRow({ workspaceId }, actor, categoryId, { ...values, slug }), "A category with this name already exists.") : null;
   if (!row) throw new AppError("not_found", "Category not found.");
 }
 
-export async function deleteCategory(userId: string, workspaceId: string, categoryId: string) {
-  await authorizeAction(userId, workspaceId, "categories.manage");
-  const row = isUuid(categoryId) ? await deleteCategoryRow({ workspaceId }, userId, categoryId) : null;
+export async function deleteCategory(actor: Actor, workspaceId: string, categoryId: string) {
+  await authorizeAction(actor, workspaceId, "categories.manage");
+  const row = isUuid(categoryId) ? await deleteCategoryRow({ workspaceId }, actor, categoryId) : null;
   if (!row) throw new AppError("invalid", "Default categories can be renamed and recolored, but not deleted.");
 }
 
-export async function reorderCategories(userId: string, workspaceId: string, ids: string[]) {
-  await authorizeAction(userId, workspaceId, "categories.manage");
-  if (!ids.every(isUuid) || !(await reorderCategoryRows({ workspaceId }, userId, ids))) {
+export async function reorderCategories(actor: Actor, workspaceId: string, ids: string[]) {
+  await authorizeAction(actor, workspaceId, "categories.manage");
+  if (!ids.every(isUuid) || !(await reorderCategoryRows({ workspaceId }, actor, ids))) {
     throw new AppError("conflict", "The categories changed. Reload and try again.");
   }
 }
@@ -185,33 +187,41 @@ export async function reorderCategories(userId: string, workspaceId: string, ids
 
 const tagName = z.string().trim().min(1, "Name the tag.").max(40, "Keep tags under 40 characters.");
 
-export async function listTags(userId: string, workspaceId: string) {
-  await authorizeAction(userId, workspaceId, "update.read");
+export async function listTags(actor: Actor, workspaceId: string) {
+  await authorizeAction(actor, workspaceId, "tags.read");
   return selectTags({ workspaceId });
 }
 
-export async function renameTag(userId: string, workspaceId: string, tagId: string, name: string) {
-  await authorizeAction(userId, workspaceId, "tags.manage");
+export async function createTag(actor: Actor, workspaceId: string, name: string) {
+  await authorizeAction(actor, workspaceId, "tags.manage");
+  const value = parse(tagName, name);
+  const slug = slugify(value, 40);
+  if (!slug) throw new AppError("invalid", "Use letters or numbers.", "name");
+  return unique(() => insertTag({ workspaceId }, actor, { name: value, slug }), "A tag with this name already exists.");
+}
+
+export async function renameTag(actor: Actor, workspaceId: string, tagId: string, name: string) {
+  await authorizeAction(actor, workspaceId, "tags.manage");
   const value = parse(tagName, name);
   const slug = slugify(value, 40);
   if (!slug) throw new AppError("invalid", "Use letters or numbers.", "name");
   const row = isUuid(tagId)
-    ? await unique(() => renameTagRow({ workspaceId }, userId, tagId, { name: value, slug }), "A tag with this name exists. Merge them instead.")
+    ? await unique(() => renameTagRow({ workspaceId }, actor, tagId, { name: value, slug }), "A tag with this name exists. Merge them instead.")
     : null;
   if (!row) throw new AppError("not_found", "Tag not found.");
 }
 
-export async function mergeTags(userId: string, workspaceId: string, sourceId: string, targetId: string) {
-  await authorizeAction(userId, workspaceId, "tags.manage");
+export async function mergeTags(actor: Actor, workspaceId: string, sourceId: string, targetId: string) {
+  await authorizeAction(actor, workspaceId, "tags.manage");
   if (sourceId === targetId) throw new AppError("invalid", "Pick a different tag to merge into.");
-  if (!isUuid(sourceId) || !isUuid(targetId) || !(await mergeTagRows({ workspaceId }, userId, sourceId, targetId))) {
+  if (!isUuid(sourceId) || !isUuid(targetId) || !(await mergeTagRows({ workspaceId }, actor, sourceId, targetId))) {
     throw new AppError("not_found", "Tag not found.");
   }
 }
 
-export async function deleteTag(userId: string, workspaceId: string, tagId: string) {
-  await authorizeAction(userId, workspaceId, "tags.manage");
-  if (!isUuid(tagId) || !(await deleteTagRow({ workspaceId }, userId, tagId))) throw new AppError("not_found", "Tag not found.");
+export async function deleteTag(actor: Actor, workspaceId: string, tagId: string) {
+  await authorizeAction(actor, workspaceId, "tags.manage");
+  if (!isUuid(tagId) || !(await deleteTagRow({ workspaceId }, actor, tagId))) throw new AppError("not_found", "Tag not found.");
 }
 
 /* ------------------------------------------------------------------ Collections */
@@ -224,51 +234,51 @@ const collectionSchema = z.object({
 
 export type CollectionInput = z.input<typeof collectionSchema>;
 
-export async function listCollections(userId: string, workspaceId: string) {
-  await authorizeAction(userId, workspaceId, "update.read");
+export async function listCollections(actor: Actor, workspaceId: string) {
+  await authorizeAction(actor, workspaceId, "collections.read");
   return selectCollections({ workspaceId });
 }
 
-export async function getCollection(userId: string, workspaceId: string, collectionId: string) {
-  await authorizeAction(userId, workspaceId, "update.read");
+export async function getCollection(actor: Actor, workspaceId: string, collectionId: string) {
+  await authorizeAction(actor, workspaceId, "collections.read");
   return isUuid(collectionId) ? selectCollection({ workspaceId }, collectionId) : null;
 }
 
-export async function createCollection(userId: string, workspaceId: string, input: CollectionInput) {
-  await authorizeAction(userId, workspaceId, "collections.manage");
+export async function createCollection(actor: Actor, workspaceId: string, input: CollectionInput) {
+  await authorizeAction(actor, workspaceId, "collections.manage");
   const values = parse(collectionSchema, input);
-  return unique(() => insertCollection({ workspaceId }, userId, values), "Another collection already uses this slug.");
+  return unique(() => insertCollection({ workspaceId }, actor, values), "Another collection already uses this slug.");
 }
 
-export async function updateCollection(userId: string, workspaceId: string, collectionId: string, input: CollectionInput) {
-  await authorizeAction(userId, workspaceId, "collections.manage");
+export async function updateCollection(actor: Actor, workspaceId: string, collectionId: string, input: CollectionInput) {
+  await authorizeAction(actor, workspaceId, "collections.manage");
   const values = parse(collectionSchema, input);
-  const row = isUuid(collectionId) ? await unique(() => updateCollectionRow({ workspaceId }, userId, collectionId, values), "Another collection already uses this slug.") : null;
+  const row = isUuid(collectionId) ? await unique(() => updateCollectionRow({ workspaceId }, actor, collectionId, values), "Another collection already uses this slug.") : null;
   if (!row) throw new AppError("not_found", "Collection not found.");
 }
 
-export async function deleteCollection(userId: string, workspaceId: string, collectionId: string) {
-  await authorizeAction(userId, workspaceId, "collections.manage");
-  if (!isUuid(collectionId) || !(await deleteCollectionRow({ workspaceId }, userId, collectionId))) throw new AppError("not_found", "Collection not found.");
+export async function deleteCollection(actor: Actor, workspaceId: string, collectionId: string) {
+  await authorizeAction(actor, workspaceId, "collections.manage");
+  if (!isUuid(collectionId) || !(await deleteCollectionRow({ workspaceId }, actor, collectionId))) throw new AppError("not_found", "Collection not found.");
 }
 
-export async function addUpdatesToCollection(userId: string, workspaceId: string, collectionId: string, updateIds: string[]) {
-  await authorizeAction(userId, workspaceId, "collections.manage");
+export async function addUpdatesToCollection(actor: Actor, workspaceId: string, collectionId: string, updateIds: string[]) {
+  await authorizeAction(actor, workspaceId, "collections.manage");
   const ids = parse(z.array(uuid).min(1).max(200), updateIds);
   const added = isUuid(collectionId) ? await addToCollection({ workspaceId }, collectionId, ids) : null;
   if (added === null) throw new AppError("not_found", "Collection not found.");
   return added;
 }
 
-export async function removeUpdateFromCollection(userId: string, workspaceId: string, collectionId: string, updateId: string) {
-  await authorizeAction(userId, workspaceId, "collections.manage");
+export async function removeUpdateFromCollection(actor: Actor, workspaceId: string, collectionId: string, updateId: string) {
+  await authorizeAction(actor, workspaceId, "collections.manage");
   if (!isUuid(collectionId) || !isUuid(updateId) || !(await removeFromCollection({ workspaceId }, collectionId, updateId))) {
     throw new AppError("not_found", "Not in this collection.");
   }
 }
 
-export async function reorderCollection(userId: string, workspaceId: string, collectionId: string, updateIds: string[]) {
-  await authorizeAction(userId, workspaceId, "collections.manage");
+export async function reorderCollection(actor: Actor, workspaceId: string, collectionId: string, updateIds: string[]) {
+  await authorizeAction(actor, workspaceId, "collections.manage");
   if (!isUuid(collectionId) || !updateIds.every(isUuid) || !(await reorderCollectionRows({ workspaceId }, collectionId, updateIds))) {
     throw new AppError("conflict", "The collection changed. Reload and try again.");
   }

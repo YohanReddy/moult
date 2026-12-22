@@ -1,0 +1,23 @@
+{
+  "action": "published",
+  "release": {
+    "url": "https://api.github.com/repos/octo-org/hello-world/releases/17372790",
+    "html_url": "https://github.com/octo-org/hello-world/releases/tag/v2.1.0",
+    "id": 17372790,
+    "node_id": "RE_kwDOABCD",
+    "tag_name": "v2.1.0",
+    "target_commitish": "main",
+    "name": "v2.1.0",
+    "draft": false,
+    "prerelease": false,
+    "created_at": "2026-03-01T09:00:00Z",
+    "published_at": "2026-03-01T09:05:00Z",
+    "author": { "login": "octocat", "id": 583231, "type": "User" },
+    "assets": [],
+    "body": "<!-- Release notes generated using configuration in .github/release.yml at main -->\r\n\r\n## What's Changed\r\n* Add cursors to the **API** by @octocat in https://github.com/octo-org/hello-world/pull/214\r\n* Fix `{braces}` in titles\r\n\r\n<details><summary>More</summary>hidden</details>\r\n\r\n![Shot](https://user-images.githubusercontent.com/1/shot.png)\r\n\r\n**Full Changelog**: https://github.com/octo-org/hello-world/compare/v2.0.0...v2.1.0"
+  },
+  "repository": { "id": 186853002, "name": "hello-world", "full_name": "octo-org/hello-world", "private": true, "default_branch": "main", "html_url": "https://github.com/octo-org/hello-world" },
+  "organization": { "login": "octo-org", "id": 6811672 },
+  "sender": { "login": "octocat", "id": 583231, "type": "User" },
+  "installation": { "id": 4242, "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNDI0Mg==" }
+}

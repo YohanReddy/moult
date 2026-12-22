@@ -3,12 +3,15 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { env } from "@/lib/env";
 import { can, type Action } from "@/lib/permissions";
+import { scopeFor, type Scope } from "@/lib/scopes";
 import { assignableRoles, atLeast, ROLES, type Role } from "@/lib/roles";
 import { slugify, workspaceSlugProblem } from "@/lib/slug";
+import type { Actor } from "@/server/actor";
 import { AppError } from "@/server/errors";
 import { sendEmail } from "@/server/email";
 import {
   acceptInvitationRow,
+  findWorkspacePolicy,
   deleteMember,
   findAccessContext,
   findInvitationByTokenHash,
@@ -37,23 +40,34 @@ export async function authorize(userId: string, workspaceId: string, minimum: Ro
   return role;
 }
 
-export type AccessContext = { role: Role; requireReview: boolean; timezone: string };
+/** `scopes` is set for API keys: they act with an admin's rights, cut down to their scopes. */
+export type AccessContext = { role: Role; requireReview: boolean; timezone: string; scopes?: readonly Scope[] };
 
 /** Loads the caller's role and the workspace's review setting. Not a member: not found. */
-export async function loadAccess(userId: string, workspaceId: string): Promise<AccessContext> {
-  const access = await findAccessContext(workspaceId, userId);
+export async function loadAccess(actor: Actor, workspaceId: string): Promise<AccessContext> {
+  if (typeof actor !== "string") {
+    const policy = actor.workspaceId === workspaceId ? await findWorkspacePolicy(workspaceId) : null;
+    if (!policy) throw new AppError("not_found", "Workspace not found.");
+    return { role: "admin", ...policy, scopes: actor.scopes };
+  }
+  const access = await findAccessContext(workspaceId, actor);
   if (!access) throw new AppError("not_found", "Workspace not found.");
   return access;
 }
 
 /** Permission check for one action (src/lib/permissions.ts). Throws a message the user can act on. */
-export async function authorizeAction(userId: string, workspaceId: string, action: Action, opts: { live?: boolean } = {}) {
-  const access = await loadAccess(userId, workspaceId);
+export async function authorizeAction(actor: Actor, workspaceId: string, action: Action, opts: { live?: boolean } = {}) {
+  const access = await loadAccess(actor, workspaceId);
   assertCan(access, action, opts);
   return access;
 }
 
 export function assertCan(access: AccessContext, action: Action, opts: { live?: boolean } = {}) {
+  if (access.scopes) {
+    const scope = scopeFor(action, Boolean(opts.live));
+    if (!scope) throw new AppError("forbidden", "API keys cannot do this.");
+    if (!access.scopes.includes(scope)) throw new AppError("forbidden", `This API key needs the ${scope} scope.`);
+  }
   if (can(access.role, action, { requireReview: access.requireReview, live: opts.live })) return;
   const blockedByReview = access.requireReview && can(access.role, action, { requireReview: false, live: opts.live });
   throw new AppError(

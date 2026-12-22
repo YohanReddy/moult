@@ -1,3 +1,5 @@
+import type { MdxIssue } from "@moult/mdx";
+
 export type ErrorCode = "unauthenticated" | "forbidden" | "not_found" | "conflict" | "invalid";
 
 /** An error whose message is safe to show to the user. */
@@ -9,6 +11,13 @@ export class AppError extends Error {
   ) {
     super(message);
     this.name = "AppError";
+  }
+}
+
+/** Content that failed MDX validation, with every problem and its line. */
+export class ContentError extends AppError {
+  constructor(readonly issues: MdxIssue[]) {
+    super("invalid", issues[0]?.message ?? "The content is not valid.", "content");
   }
 }
 
