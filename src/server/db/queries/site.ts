@@ -51,6 +51,15 @@ export async function selectTenant(tenantKey: string) {
   return row ?? null;
 }
 
+/** The tenant of a workspace, for work that starts from the workspace rather than a request's host. */
+export async function selectTenantById(workspaceId: string) {
+  const [row] = await db
+    .select({ ...tenantColumns, customDomain: activeDomain })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId));
+  return row ?? null;
+}
+
 export type Tenant = NonNullable<Awaited<ReturnType<typeof selectTenant>>>;
 
 /** The date readers see: the release date when the author set one, else when it went live. */
@@ -233,6 +242,17 @@ export async function selectSiteFilters(workspaceId: string) {
     ]);
     return { products: productRows, categories: categoryRows };
   });
+}
+
+/** Products people can choose to hear about: public and not archived, whether or not anything is out yet. */
+export async function selectSubscribableProducts(workspaceId: string) {
+  return withWorkspace({ workspaceId }, (tx) =>
+    tx
+      .select({ id: products.id, name: products.name, slug: products.slug })
+      .from(products)
+      .where(and(eq(products.workspaceId, workspaceId), eq(products.visibility, "public"), isNull(products.archivedAt)))
+      .orderBy(desc(products.isDefault), asc(products.name)),
+  );
 }
 
 /** Versions published for one product, newest first, for the version menu. */

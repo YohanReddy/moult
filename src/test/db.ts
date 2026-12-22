@@ -4,7 +4,7 @@ import { users } from "@/server/db/schema";
 import { createWorkspace } from "@/server/services/workspaces";
 
 export async function resetDatabase() {
-  await db.execute(sql`truncate table users, workspaces, verifications restart identity cascade`);
+  await db.execute(sql`truncate table users, workspaces, verifications, github_events restart identity cascade`);
 }
 
 export async function createUser(name: string, emailVerified = true) {

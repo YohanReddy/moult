@@ -12,6 +12,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { env } from "@/lib/env";
 import { createProduct, listCategories, listProducts } from "@/server/services/taxonomy";
 import { createDraft, saveDraft, transitionUpdate } from "@/server/services/updates";
+import { saveEmailSettings } from "@/server/services/email-settings";
 import { createWorkspace } from "@/server/services/workspaces";
 import { db } from "./client";
 import { accounts, updates, users, workspaces } from "./schema";
@@ -188,6 +189,8 @@ async function main() {
   }
 
   const workspace = await createWorkspace(user.id, { name: "Halyard", productName: "Halyard Platform", slug: DEMO_SLUG, colorMode: "light" });
+  // Lets people subscribe to the demo site. Off on publish, so trying things out sends nothing unasked.
+  await saveEmailSettings(user.id, workspace.id, { senderName: "Halyard", replyTo: DEMO_EMAIL, postalAddress: "48 Quayside Road\nPortsmouth PO1 3AB, UK", emailOnPublish: false, tracking: false, privacyPolicyUrl: "" });
 
   await createProduct(user.id, workspace.id, {
     name: "Halyard CLI",

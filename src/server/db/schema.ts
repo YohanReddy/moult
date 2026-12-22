@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   customType,
   date,
@@ -229,6 +230,15 @@ export const collections = pgTable(
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
+export type UpdateSource = {
+  kind: "github_release" | "github_pull_request";
+  repository: string;
+  /** Release tag or pull request number, as shown to people: "v2.1.0" or "#214". */
+  reference: string;
+  url: string;
+  commitSha: string | null;
+};
+
 export const updateStatusEnum = pgEnum("update_status", ["draft", "in_review", "scheduled", "published", "archived"]);
 
 export const updates = pgTable(
@@ -257,6 +267,12 @@ export const updates = pgTable(
     scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
     // Latest "request changes" note from a reviewer, cleared when the update is resubmitted.
     reviewNote: text("review_note"),
+    // Whether publishing emails subscribers. Null follows the workspace setting.
+    emailSubscribers: boolean("email_subscribers"),
+    // Where a drafted-for-you update came from (Phase 4: GitHub). Shown in the editor.
+    source: jsonb("source").$type<UpdateSource>(),
+    // Identifies the source event, so the same release or pull request never drafts twice.
+    sourceKey: text("source_key"),
     // Soft delete. Trashed updates are purged after 30 days by a job.
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     search: tsvector("search").generatedAlwaysAs(
@@ -266,6 +282,7 @@ export const updates = pgTable(
   },
   (t) => [
     uniqueIndex("updates_workspace_slug_idx").on(t.workspaceId, t.slug),
+    uniqueIndex("updates_source_key_idx").on(t.workspaceId, t.sourceKey),
     index("updates_workspace_status_idx").on(t.workspaceId, t.status, t.publishedAt),
     index("updates_workspace_updated_idx").on(t.workspaceId, t.updatedAt, t.id),
     index("updates_scheduled_idx").on(t.scheduledFor).where(sql`${t.status} = 'scheduled'`),
@@ -442,6 +459,8 @@ export const auditLogs = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+    // Set instead of actorId when an API key made the change.
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
     action: text("action").notNull(),
     targetType: text("target_type").notNull(),
     targetId: text("target_id"),
@@ -450,3 +469,312 @@ export const auditLogs = pgTable(
   },
   (t) => [index("audit_logs_workspace_idx").on(t.workspaceId, t.createdAt)],
 );
+
+/* ---------------------------------------------------------------- Developer platform (Phase 4) */
+
+// No RLS, like domains: a request is matched to a key by hash before any workspace is known.
+// Access goes through the API key service. Keys are revoked, never deleted, so the audit log keeps names.
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    // The first characters of the key, to recognize it by. The key itself is never stored.
+    prefix: text("prefix").notNull(),
+    keyHash: text("key_hash").notNull().unique(),
+    scopes: text("scopes").array().notNull(),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("api_keys_workspace_idx").on(t.workspaceId)],
+);
+
+// Responses remembered for Idempotency-Key, for 24 hours. A row without a status is in progress.
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    apiKeyId: uuid("api_key_id")
+      .notNull()
+      .references(() => apiKeys.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    status: integer("status"),
+    response: jsonb("response").$type<unknown>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.apiKeyId, t.key] }), index("idempotency_keys_created_idx").on(t.createdAt)],
+);
+
+export const webhookEndpoints = pgTable(
+  "webhook_endpoints",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    description: text("description").notNull().default(""),
+    events: text("events").array().notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    // Encrypted (src/server/secrets.ts): signing needs the secret itself, so a hash would not do.
+    secret: text("secret").notNull(),
+    // After a rotation the old secret keeps signing too until this time, so receivers can switch over.
+    previousSecret: text("previous_secret"),
+    previousSecretExpiresAt: timestamp("previous_secret_expires_at", { withTimezone: true }),
+    // Start of the current run of failures. Cleared by any success.
+    failingSince: timestamp("failing_since", { withTimezone: true }),
+    // Set when Moult turned the endpoint off, with the reason. Cleared when someone turns it on again.
+    disabledReason: text("disabled_reason"),
+    ...timestamps,
+  },
+  (t) => [index("webhook_endpoints_workspace_idx").on(t.workspaceId)],
+);
+
+export const deliveryStatusEnum = pgEnum("webhook_delivery_status", ["pending", "delivered", "failed"]);
+
+// Outbox and log in one: rows are written in the transaction that made the change, so an event is
+// never lost, and updated after every attempt. The id is the webhook-id receivers deduplicate on.
+export const webhookDeliveries = pgTable(
+  "webhook_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    endpointId: uuid("endpoint_id")
+      .notNull()
+      .references(() => webhookEndpoints.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    payload: jsonb("payload").$type<unknown>().notNull(),
+    // Rapid edits to one update share one waiting update.updated delivery, carrying the latest state.
+    coalesceKey: text("coalesce_key"),
+    status: deliveryStatusEnum("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+    responseStatus: integer("response_status"),
+    responseBody: text("response_body"),
+    durationMs: integer("duration_ms"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("webhook_deliveries_endpoint_idx").on(t.workspaceId, t.endpointId, t.createdAt),
+    index("webhook_deliveries_due_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+    uniqueIndex("webhook_deliveries_coalesce_idx")
+      .on(t.endpointId, t.coalesceKey)
+      .where(sql`${t.status} = 'pending' and ${t.attempts} = 0`),
+  ],
+);
+
+export const subscriberStatusEnum = pgEnum("subscriber_status", ["pending", "active", "unsubscribed", "bounced", "complained"]);
+
+export const subscribers = pgTable(
+  "subscribers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    status: subscriberStatusEnum("status").notNull().default("pending"),
+    // False: only the products in subscription_preferences. A flag rather than "no rows means all",
+    // so deleting someone's only product never signs them up for everything.
+    allProducts: boolean("all_products").notNull().default(true),
+    // Whether the consent they gave covers open and click tracking (D51).
+    trackingConsent: boolean("tracking_consent").notNull().default(false),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    // Confirmation links sent before this moment no longer work.
+    unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("subscribers_workspace_email_idx").on(t.workspaceId, sql`lower(${t.email})`),
+    index("subscribers_workspace_created_idx").on(t.workspaceId, t.createdAt, t.id),
+  ],
+);
+
+export const subscriptionPreferences = pgTable(
+  "subscription_preferences",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    subscriberId: uuid("subscriber_id").notNull(),
+    productId: uuid("product_id").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.subscriberId, t.productId] }), index("subscription_preferences_product_idx").on(t.productId)],
+);
+
+export const consentSourceEnum = pgEnum("consent_source", ["page", "widget"]);
+
+// One row each time someone confirms. Deleted with the subscriber.
+export const consentRecords = pgTable(
+  "consent_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    subscriberId: uuid("subscriber_id").notNull(),
+    // Keyed hash of the address that confirmed. The address itself is never stored.
+    ipHash: text("ip_hash").notNull(),
+    source: consentSourceEnum("source").notNull(),
+    consentVersion: text("consent_version").notNull(),
+    // The exact words shown, since they include the workspace's name.
+    consentText: text("consent_text").notNull(),
+    // The workspace's own privacy policy as linked at the time, if it had one.
+    privacyPolicyUrl: text("privacy_policy_url"),
+    privacyPolicyVersion: text("privacy_policy_version"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("consent_records_subscriber_idx").on(t.subscriberId)],
+);
+
+/* ---------------------------------------------------------------- Email publishing (Phase 5) */
+
+export const emailSettings = pgTable("email_settings", {
+  workspaceId: uuid("workspace_id")
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  senderName: text("sender_name").notNull(),
+  replyTo: text("reply_to").notNull(),
+  // Required by law in every marketing email, so nothing is sent without it.
+  postalAddress: text("postal_address").notNull(),
+  // The default for updates that do not say otherwise.
+  emailOnPublish: boolean("email_on_publish").notNull().default(false),
+  tracking: boolean("tracking").notNull().default(false),
+  privacyPolicyUrl: text("privacy_policy_url"),
+  // The date the link was last changed, recorded with each consent.
+  privacyPolicyVersion: text("privacy_policy_version"),
+  ...timestamps,
+});
+
+export const emailSendStatusEnum = pgEnum("email_send_status", ["pending", "sending", "sent", "cancelled"]);
+
+// One per update, ever: publishing again after unpublishing never emails the same people twice.
+export const emailSends = pgTable(
+  "email_sends",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    updateId: uuid("update_id").notNull(),
+    // The product at publish time decides who gets it, even if the update moves later.
+    productId: uuid("product_id").notNull(),
+    revisionId: uuid("revision_id").notNull(),
+    status: emailSendStatusEnum("status").notNull().default("pending"),
+    tracking: boolean("tracking").notNull().default(false),
+    // Rendered once, before the first batch, so a retried batch is byte for byte the same.
+    subject: text("subject"),
+    html: text("html"),
+    text: text("text"),
+    senderName: text("sender_name").notNull(),
+    replyTo: text("reply_to").notNull(),
+    postalAddress: text("postal_address").notNull(),
+    // Site address the links use, fixed for the same reason.
+    siteBase: text("site_base"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("email_sends_update_idx").on(t.updateId),
+    index("email_sends_workspace_idx").on(t.workspaceId, t.createdAt),
+    index("email_sends_open_idx").on(t.workspaceId).where(sql`${t.status} in ('pending', 'sending')`),
+  ],
+);
+
+// pending: not tried. sending: in a batch whose outcome is not recorded yet. skipped: no longer
+// subscribed when its turn came. Delivery, bounces and the rest arrive later as timestamps.
+export const emailRecipientStatusEnum = pgEnum("email_recipient_status", ["pending", "sending", "sent", "failed", "skipped"]);
+
+export const emailRecipients = pgTable(
+  "email_recipients",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    sendId: uuid("send_id").notNull(),
+    // Null once the subscriber is erased. The row stays, without anything personal, for the totals.
+    subscriberId: uuid("subscriber_id"),
+    status: emailRecipientStatusEnum("status").notNull().default("pending"),
+    tracked: boolean("tracked").notNull().default(false),
+    // The batch it was sent in, also the provider's idempotency key.
+    batchId: uuid("batch_id"),
+    batchStartedAt: timestamp("batch_started_at", { withTimezone: true }),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    providerId: text("provider_id"),
+    error: text("error"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    bouncedAt: timestamp("bounced_at", { withTimezone: true }),
+    complainedAt: timestamp("complained_at", { withTimezone: true }),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("email_recipients_once_idx").on(t.sendId, t.subscriberId),
+    index("email_recipients_open_idx").on(t.sendId, t.status).where(sql`${t.status} in ('pending', 'sending')`),
+    index("email_recipients_batch_idx").on(t.batchId),
+    index("email_recipients_subscriber_idx").on(t.subscriberId),
+  ],
+);
+
+// No RLS: a GitHub webhook names an installation, and this table says which workspace it belongs to.
+export const githubInstallations = pgTable(
+  "github_installations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    installationId: bigint("installation_id", { mode: "number" }).notNull().unique(),
+    accountLogin: text("account_login").notNull(),
+    // What the person who connected it can read on GitHub, as of then. Only these can be followed,
+    // so nobody can use an installation to see a repository GitHub would not show them.
+    repositories: jsonb("repositories").$type<{ id: number; fullName: string }[]>().notNull().default([]),
+    suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("github_installations_workspace_idx").on(t.workspaceId)],
+);
+
+export const githubRepositories = pgTable(
+  "github_repositories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    installationId: uuid("installation_id")
+      .notNull()
+      .references(() => githubInstallations.id, { onDelete: "cascade" }),
+    // GitHub's numeric id survives renames; the name is for display.
+    repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
+    fullName: text("full_name").notNull(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    onRelease: boolean("on_release").notNull().default(true),
+    onPullRequest: boolean("on_pull_request").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("github_repositories_repo_idx").on(t.workspaceId, t.repositoryId)],
+);
+
+// GitHub delivery ids already handled. Holds no tenant data. Purged after 30 days.
+export const githubEvents = pgTable("github_events", {
+  deliveryId: text("delivery_id").primaryKey(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -1,10 +1,15 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, lt, lte, sql, type SQL } from "drizzle-orm";
 import type { UpdateStatus } from "@/lib/workflow";
+import { actorUserId, type Actor } from "@/server/actor";
 import type { Transaction } from "../client";
-import { categories, products, tags, updateRevisions, updates, updateTags, users } from "../schema";
+import type { UpdateEvent } from "@/lib/webhook-events";
+import { categories, products, tags, updateRevisions, updates, updateTags, users, type UpdateSource } from "../schema";
 import { recordSlugChange } from "./redirects";
 import { withWorkspace } from "../tenant";
+import { selectUpdateResources } from "./resources";
+import { enqueueUpdateEmail } from "./email-sends";
+import { enqueueUpdateEvent } from "./webhook-outbox";
 import { appendAudit } from "./workspaces";
 
 const AUTOSAVE_SNAPSHOT_MS = 10 * 60 * 1000;
@@ -155,6 +160,8 @@ export async function selectUpdate(ctx: Ctx, id: string) {
         publishedAt: updates.publishedAt,
         scheduledFor: updates.scheduledFor,
         reviewNote: updates.reviewNote,
+        source: updates.source,
+        emailSubscribers: updates.emailSubscribers,
         deletedAt: updates.deletedAt,
         updatedAt: updates.updatedAt,
         productId: updates.productId,
@@ -197,13 +204,26 @@ async function defaultProductId(tx: Transaction, workspaceId: string) {
   return product.id;
 }
 
-export async function insertDraft(ctx: Ctx, authorId: string, values: { title: string; slug: string; contentMdx: string }) {
+export type NewDraft = Partial<Omit<DraftValues, "tags">> &
+  Pick<DraftValues, "title" | "slug" | "contentMdx"> & { source?: UpdateSource; sourceKey?: string };
+
+/**
+ * Creates a draft. `actor` is null for integrations. Returns null when `sourceKey` was already
+ * drafted, so a repeated source event creates nothing.
+ */
+export async function insertDraft(ctx: Ctx, actor: Actor | null, values: NewDraft, tagList: { name: string; slug: string }[] = []) {
   return withWorkspace(ctx, async (tx) => {
-    const productId = await defaultProductId(tx, ctx.workspaceId);
-    const [row] = await tx
-      .insert(updates)
-      .values({ workspaceId: ctx.workspaceId, productId, authorId, ...values })
-      .returning({ id: updates.id });
+    const { productId = await defaultProductId(tx, ctx.workspaceId), authorId = actorUserId(actor), ...rest } = values;
+    const insert = tx.insert(updates).values({ workspaceId: ctx.workspaceId, productId, authorId, ...rest });
+    const [row] = await (values.sourceKey ? insert.onConflictDoNothing({ target: [updates.workspaceId, updates.sourceKey] }) : insert).returning({ id: updates.id });
+    if (!row) return null;
+    const tagIds = await upsertTags(tx, ctx.workspaceId, tagList);
+    if (tagIds.length) await tx.insert(updateTags).values(tagIds.map((tagId) => ({ workspaceId: ctx.workspaceId, updateId: row.id, tagId })));
+    // People create drafts all day; drafts that appear without a person are worth a trace.
+    if (typeof actor !== "string") {
+      await appendAudit(tx, { workspaceId: ctx.workspaceId, actorId: actor, action: "update.created", targetType: "update", targetId: row.id, metadata: { title: values.title, ...(values.source ? { source: values.source.url } : {}) } });
+    }
+    await enqueueUpdateEvent(tx, ctx.workspaceId, row.id, "update.created");
     return row;
   });
 }
@@ -232,11 +252,11 @@ async function upsertTags(tx: Transaction, workspaceId: string, list: { name: st
   return rows.map((row) => row.id);
 }
 
-export async function writeDraft(ctx: Ctx, actorId: string, id: string, values: DraftValues, tagList: { name: string; slug: string }[]) {
+export async function writeDraft(ctx: Ctx, actorId: Actor, id: string, values: DraftValues, tagList: { name: string; slug: string }[]) {
   return withWorkspace(ctx, async (tx) => {
     const { tags, ...columns } = values;
     const [before] = await tx
-      .select({ slug: updates.slug, publishedAt: updates.publishedAt })
+      .select({ ...getTableColumns(updates), tags: tagNames })
       .from(updates)
       .where(and(eq(updates.workspaceId, ctx.workspaceId), eq(updates.id, id)));
     const [row] = await tx
@@ -249,6 +269,12 @@ export async function writeDraft(ctx: Ctx, actorId: string, id: string, values: 
     if (before?.publishedAt && before.slug !== values.slug) {
       await recordSlugChange(tx, { workspaceId: ctx.workspaceId, kind: "update", targetId: id, from: before.slug, to: values.slug });
     }
+
+    const wanted = tagList.map((tag) => tag.name).sort();
+    // Autosave also runs when nothing changed; that is not an event.
+    const edited =
+      Object.entries(columns).some(([key, value]) => before[key as keyof typeof columns] !== value) ||
+      wanted.join("\n") !== [...before.tags].sort().join("\n");
 
     const tagIds = await upsertTags(tx, ctx.workspaceId, tagList);
     await tx.delete(updateTags).where(and(eq(updateTags.workspaceId, ctx.workspaceId), eq(updateTags.updateId, id)));
@@ -266,8 +292,9 @@ export async function writeDraft(ctx: Ctx, actorId: string, id: string, values: 
     const changed = !latest || latest.contentMdx !== values.contentMdx || latest.title !== values.title;
     const stale = !latest || Date.now() - latest.createdAt.getTime() > AUTOSAVE_SNAPSHOT_MS;
     if (changed && stale) {
-      await tx.insert(updateRevisions).values({ workspaceId: ctx.workspaceId, updateId: id, authorId: actorId, reason: "autosave", ...pick(values) });
+      await tx.insert(updateRevisions).values({ workspaceId: ctx.workspaceId, updateId: id, authorId: actorUserId(actorId), reason: "autosave", ...pick(values) });
     }
+    if (edited) await enqueueUpdateEvent(tx, ctx.workspaceId, id, "update.updated");
     return row;
   });
 }
@@ -286,12 +313,19 @@ export type StatusChange = {
   scheduledFor?: Date | null;
 };
 
+function eventFor(change: StatusChange): UpdateEvent {
+  if (change.transition === "publish") return "update.published";
+  if (change.to === "scheduled") return "update.scheduled";
+  if (change.to === "archived") return "update.archived";
+  return "update.updated";
+}
+
 /**
  * Applies a status change that the service already validated. Re-checks `from` under a row lock,
  * so two people acting at once cannot both win. Returns null when the update changed meanwhile.
  * `actorId` is null when the scheduler publishes.
  */
-export async function applyStatusChange(ctx: Ctx, actorId: string | null, id: string, change: StatusChange) {
+export async function applyStatusChange(ctx: Ctx, actorId: Actor | null, id: string, change: StatusChange) {
   return withWorkspace(ctx, async (tx) => {
     const [current] = await tx
       .select()
@@ -304,7 +338,7 @@ export async function applyStatusChange(ctx: Ctx, actorId: string | null, id: st
     if (change.to === "published") {
       const [revision] = await tx
         .insert(updateRevisions)
-        .values({ workspaceId: ctx.workspaceId, updateId: id, authorId: actorId, reason: "publish", ...pick(current) })
+        .values({ workspaceId: ctx.workspaceId, updateId: id, authorId: actorUserId(actorId), reason: "publish", ...pick(current) })
         .returning({ id: updateRevisions.id });
       set.publishedRevisionId = revision.id;
       set.publishedAt = current.publishedAt ?? new Date();
@@ -343,13 +377,18 @@ export async function applyStatusChange(ctx: Ctx, actorId: string | null, id: st
         ...(change.scheduledFor ? { scheduledFor: change.scheduledFor.toISOString() } : {}),
       },
     });
+    await enqueueUpdateEvent(tx, ctx.workspaceId, id, eventFor(change));
+    // Only going live is news. Publishing edits to a live update emails nobody.
+    if (change.transition === "publish" && set.publishedRevisionId) {
+      await enqueueUpdateEmail(tx, ctx.workspaceId, { ...current, revisionId: set.publishedRevisionId });
+    }
     return row;
   });
 }
 
 /* ------------------------------------------------------------------ Trash */
 
-export async function setTrashed(ctx: Ctx, actorId: string, id: string, trashed: boolean) {
+export async function setTrashed(ctx: Ctx, actorId: Actor, id: string, trashed: boolean) {
   return withWorkspace(ctx, async (tx) => {
     const [current] = await tx
       .select({ status: updates.status, title: updates.title, deletedAt: updates.deletedAt })
@@ -370,6 +409,7 @@ export async function setTrashed(ctx: Ctx, actorId: string, id: string, trashed:
       targetId: id,
       metadata: { title: current.title, from: current.status },
     });
+    await enqueueUpdateEvent(tx, ctx.workspaceId, id, trashed ? "update.archived" : "update.updated");
     return row;
   });
 }
@@ -390,7 +430,7 @@ export async function purgeTrashed(ctx: Ctx, before: Date) {
 
 /* ------------------------------------------------------------------ Duplicate */
 
-export async function duplicateRow(ctx: Ctx, actorId: string, id: string, slug: string) {
+export async function duplicateRow(ctx: Ctx, actorId: Actor, id: string, slug: string) {
   return withWorkspace(ctx, async (tx) => {
     const [source] = await tx
       .select()
@@ -403,7 +443,7 @@ export async function duplicateRow(ctx: Ctx, actorId: string, id: string, slug: 
         workspaceId: ctx.workspaceId,
         productId: source.productId,
         categoryId: source.categoryId,
-        authorId: actorId,
+        authorId: actorUserId(actorId),
         title: `${source.title} (copy)`.slice(0, 160),
         slug,
         summary: source.summary,
@@ -416,7 +456,20 @@ export async function duplicateRow(ctx: Ctx, actorId: string, id: string, slug: 
       await tx.insert(updateTags).values(sourceTags.map(({ tagId }) => ({ workspaceId: ctx.workspaceId, updateId: copy.id, tagId })));
     }
     await appendAudit(tx, { workspaceId: ctx.workspaceId, actorId, action: "update.duplicated", targetType: "update", targetId: copy.id, metadata: { from: id } });
+    await enqueueUpdateEvent(tx, ctx.workspaceId, copy.id, "update.created");
     return copy;
+  });
+}
+
+/** Sets whether publishing this update emails subscribers, overriding the workspace setting. */
+export async function setEmailChoice(ctx: Ctx, id: string, emailSubscribers: boolean) {
+  return withWorkspace(ctx, async (tx) => {
+    const [row] = await tx
+      .update(updates)
+      .set({ emailSubscribers })
+      .where(and(eq(updates.workspaceId, ctx.workspaceId), eq(updates.id, id), isNull(updates.deletedAt)))
+      .returning({ id: updates.id });
+    return row ?? null;
   });
 }
 
@@ -424,7 +477,7 @@ export async function duplicateRow(ctx: Ctx, actorId: string, id: string, slug: 
 
 export async function setUpdateField(
   ctx: Ctx,
-  actorId: string,
+  actorId: Actor,
   id: string,
   change: { productId: string } | { categoryId: string | null } | { addTagId: string } | { removeTagId: string },
 ) {
@@ -442,6 +495,7 @@ export async function setUpdateField(
     if ("removeTagId" in change) {
       await tx.delete(updateTags).where(and(eq(updateTags.updateId, id), eq(updateTags.tagId, change.removeTagId)));
     }
+    await enqueueUpdateEvent(tx, ctx.workspaceId, id, "update.updated");
     return true;
   });
 }
@@ -469,7 +523,7 @@ export async function selectRevisionContents(ctx: Ctx, updateId: string, ids: st
   );
 }
 
-export async function restoreRevisionRow(ctx: Ctx, actorId: string, updateId: string, revisionId: string) {
+export async function restoreRevisionRow(ctx: Ctx, actorId: Actor, updateId: string, revisionId: string) {
   return withWorkspace(ctx, async (tx) => {
     const [revision] = await tx
       .select()
@@ -483,8 +537,9 @@ export async function restoreRevisionRow(ctx: Ctx, actorId: string, updateId: st
       .where(and(eq(updates.workspaceId, ctx.workspaceId), eq(updates.id, updateId), isNull(updates.deletedAt)))
       .returning({ id: updates.id });
     if (!row) return null;
-    await tx.insert(updateRevisions).values({ workspaceId: ctx.workspaceId, updateId, authorId: actorId, reason: "restore", ...values });
+    await tx.insert(updateRevisions).values({ workspaceId: ctx.workspaceId, updateId, authorId: actorUserId(actorId), reason: "restore", ...values });
     await appendAudit(tx, { workspaceId: ctx.workspaceId, actorId, action: "update.revision_restored", targetType: "update", targetId: updateId, metadata: { revisionId } });
+    await enqueueUpdateEvent(tx, ctx.workspaceId, updateId, "update.updated");
     return values;
   });
 }
@@ -519,5 +574,56 @@ export async function selectScheduledState(ctx: Ctx, id: string) {
       .from(updates)
       .where(and(eq(updates.workspaceId, ctx.workspaceId), eq(updates.id, id)));
     return row ?? null;
+  });
+}
+
+/* ------------------------------------------------------------------ API */
+
+export type ApiListFilters = {
+  slug?: string;
+  status?: UpdateStatus;
+  product?: string; // id or slug, as are category and tag
+  category?: string;
+  tag?: string;
+  q?: string;
+  cursor?: { value: string; id: string };
+  limit: number;
+};
+
+const idOrSlug = (idColumn: SQL, slugColumn: SQL, value: string) => sql`(${idColumn}::text = ${value} or ${slugColumn} = ${value})`;
+
+/** One page of updates for the API, newest first by creation, so paging is stable while content changes. */
+export async function selectApiUpdatePage(ctx: Ctx, filters: ApiListFilters) {
+  return withWorkspace(ctx, async (tx) => {
+    const where: SQL[] = [eq(updates.workspaceId, ctx.workspaceId), isNull(updates.deletedAt)];
+    if (filters.slug) where.push(eq(updates.slug, filters.slug));
+    if (filters.status) where.push(eq(updates.status, filters.status));
+    if (filters.product) where.push(sql`exists (select 1 from ${products} p where p.id = "updates"."product_id" and ${idOrSlug(sql`p.id`, sql`p.slug`, filters.product)})`);
+    if (filters.category) where.push(sql`exists (select 1 from ${categories} c where c.id = "updates"."category_id" and ${idOrSlug(sql`c.id`, sql`c.slug`, filters.category)})`);
+    if (filters.tag) {
+      where.push(sql`exists (select 1 from ${updateTags} ut join ${tags} t on t.id = ut.tag_id where ut.update_id = "updates"."id" and ${idOrSlug(sql`t.id`, sql`t.slug`, filters.tag)})`);
+    }
+    if (filters.q) where.push(sql`${updates.search} @@ websearch_to_tsquery('english', ${filters.q})`);
+    if (filters.cursor) where.push(sql`(${updates.createdAt}, ${updates.id}) < (${filters.cursor.value}::timestamptz, ${filters.cursor.id}::uuid)`);
+    const rows = await tx
+      .select({ id: updates.id, value: sql<string>`(${updates.createdAt})::text` })
+      .from(updates)
+      .where(and(...where))
+      .orderBy(desc(updates.createdAt), desc(updates.id))
+      .limit(filters.limit + 1);
+    const page = rows.slice(0, filters.limit);
+    const last = page.at(-1);
+    return {
+      items: await selectUpdateResources(tx, ctx.workspaceId, page.map((row) => row.id)),
+      nextCursor: rows.length > filters.limit && last ? last : null,
+    };
+  });
+}
+
+/** One update as the API shows it. Trashed updates are not found. */
+export async function selectApiUpdate(ctx: Ctx, id: string) {
+  return withWorkspace(ctx, async (tx) => {
+    const [row] = await tx.select({ id: updates.id }).from(updates).where(and(eq(updates.workspaceId, ctx.workspaceId), eq(updates.id, id), isNull(updates.deletedAt)));
+    return row ? (await selectUpdateResources(tx, ctx.workspaceId, [id]))[0] : null;
   });
 }

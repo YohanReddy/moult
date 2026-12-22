@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
+import type { Actor } from "@/server/actor";
 import type { Transaction } from "../client";
 import { assets, categories, collections, collectionUpdates, products, tags, updates, updateTags } from "../schema";
 import { recordSlugChange } from "./redirects";
@@ -54,7 +55,7 @@ export type ProductValues = {
   logoAssetId: string | null;
 };
 
-export async function insertProduct(ctx: Ctx, actorId: string, values: ProductValues) {
+export async function insertProduct(ctx: Ctx, actorId: Actor, values: ProductValues) {
   return withWorkspace(ctx, async (tx) => {
     const [row] = await tx.insert(products).values({ workspaceId: ctx.workspaceId, ...values }).returning({ id: products.id });
     await appendAudit(tx, { workspaceId: ctx.workspaceId, actorId, action: "product.created", targetType: "product", targetId: row.id, metadata: { name: values.name } });
@@ -62,7 +63,7 @@ export async function insertProduct(ctx: Ctx, actorId: string, values: ProductVa
   });
 }
 
-export async function updateProductRow(ctx: Ctx, actorId: string, id: string, values: ProductValues) {
+export async function updateProductRow(ctx: Ctx, actorId: Actor, id: string, values: ProductValues) {
   return withWorkspace(ctx, async (tx) => {
     const [before] = await tx.select({ slug: products.slug }).from(products).where(and(eq(products.workspaceId, ctx.workspaceId), eq(products.id, id)));
     const [row] = await tx
@@ -78,7 +79,7 @@ export async function updateProductRow(ctx: Ctx, actorId: string, id: string, va
   });
 }
 
-export async function setProductArchived(ctx: Ctx, actorId: string, id: string, archived: boolean) {
+export async function setProductArchived(ctx: Ctx, actorId: Actor, id: string, archived: boolean) {
   return withWorkspace(ctx, async (tx) => {
     const [row] = await tx
       .update(products)
@@ -92,7 +93,7 @@ export async function setProductArchived(ctx: Ctx, actorId: string, id: string, 
   });
 }
 
-export async function makeDefaultProduct(ctx: Ctx, actorId: string, id: string) {
+export async function makeDefaultProduct(ctx: Ctx, actorId: Actor, id: string) {
   return withWorkspace(ctx, async (tx) => {
     const [target] = await tx
       .select({ id: products.id, archivedAt: products.archivedAt })
@@ -108,7 +109,7 @@ export async function makeDefaultProduct(ctx: Ctx, actorId: string, id: string) 
 }
 
 /** Deletes a product without updates. The foreign key refuses it otherwise (RESTRICT). */
-export async function deleteProductRow(ctx: Ctx, actorId: string, id: string) {
+export async function deleteProductRow(ctx: Ctx, actorId: Actor, id: string) {
   return withWorkspace(ctx, async (tx) => {
     const [row] = await tx
       .delete(products)
@@ -139,7 +140,7 @@ export async function selectCategories(ctx: Ctx) {
   );
 }
 
-export async function insertCategory(ctx: Ctx, actorId: string, values: { name: string; slug: string; color: string }) {
+export async function insertCategory(ctx: Ctx, actorId: Actor, values: { name: string; slug: string; color: string }) {
   return withWorkspace(ctx, async (tx) => {
     const [{ last }] = await tx.select({ last: max(categories.position) }).from(categories).where(eq(categories.workspaceId, ctx.workspaceId));
     const [row] = await tx
@@ -151,7 +152,7 @@ export async function insertCategory(ctx: Ctx, actorId: string, values: { name: 
   });
 }
 
-export async function updateCategoryRow(ctx: Ctx, actorId: string, id: string, values: { name: string; slug: string; color: string }) {
+export async function updateCategoryRow(ctx: Ctx, actorId: Actor, id: string, values: { name: string; slug: string; color: string }) {
   return withWorkspace(ctx, async (tx) => {
     const [row] = await tx
       .update(categories)
@@ -164,7 +165,7 @@ export async function updateCategoryRow(ctx: Ctx, actorId: string, id: string, v
 }
 
 /** Custom categories only; defaults have a default_key and are kept. Their updates lose the category. */
-export async function deleteCategoryRow(ctx: Ctx, actorId: string, id: string) {
+export async function deleteCategoryRow(ctx: Ctx, actorId: Actor, id: string) {
   return withWorkspace(ctx, async (tx) => {
     const [row] = await tx
       .delete(categories)
@@ -181,7 +182,7 @@ async function writePositions(tx: Transaction, table: typeof categories, workspa
   }
 }
 
-export async function reorderCategoryRows(ctx: Ctx, actorId: string, ids: string[]) {
+export async function reorderCategoryRows(ctx: Ctx, actorId: Actor, ids: string[]) {
   return withWorkspace(ctx, async (tx) => {
     const existing = await tx.select({ id: categories.id }).from(categories).where(eq(categories.workspaceId, ctx.workspaceId));
     const known = new Set(existing.map((row) => row.id));
@@ -216,7 +217,15 @@ export async function selectTagIds(ctx: Ctx, ids: string[]) {
   );
 }
 
-export async function renameTagRow(ctx: Ctx, actorId: string, id: string, values: { name: string; slug: string }) {
+export async function insertTag(ctx: Ctx, actorId: Actor, values: { name: string; slug: string }) {
+  return withWorkspace(ctx, async (tx) => {
+    const [row] = await tx.insert(tags).values({ workspaceId: ctx.workspaceId, ...values }).returning({ id: tags.id });
+    await appendAudit(tx, { workspaceId: ctx.workspaceId, actorId, action: "tag.created", targetType: "tag", targetId: row.id, metadata: { name: values.name } });
+    return row;
+  });
+}
+
+export async function renameTagRow(ctx: Ctx, actorId: Actor, id: string, values: { name: string; slug: string }) {
   return withWorkspace(ctx, async (tx) => {
     const [row] = await tx
       .update(tags)
@@ -229,7 +238,7 @@ export async function renameTagRow(ctx: Ctx, actorId: string, id: string, values
 }
 
 /** Moves every use of `sourceId` to `targetId`, then deletes the source tag. */
-export async function mergeTagRows(ctx: Ctx, actorId: string, sourceId: string, targetId: string) {
+export async function mergeTagRows(ctx: Ctx, actorId: Actor, sourceId: string, targetId: string) {
   return withWorkspace(ctx, async (tx) => {
     const found = await tx
       .select({ id: tags.id, name: tags.name })
@@ -248,7 +257,7 @@ export async function mergeTagRows(ctx: Ctx, actorId: string, sourceId: string, 
   });
 }
 
-export async function deleteTagRow(ctx: Ctx, actorId: string, id: string) {
+export async function deleteTagRow(ctx: Ctx, actorId: Actor, id: string) {
   return withWorkspace(ctx, async (tx) => {
     const [row] = await tx
       .delete(tags)
@@ -294,7 +303,7 @@ export async function selectCollection(ctx: Ctx, id: string) {
   });
 }
 
-export async function insertCollection(ctx: Ctx, actorId: string, values: { name: string; slug: string; description: string }) {
+export async function insertCollection(ctx: Ctx, actorId: Actor, values: { name: string; slug: string; description: string }) {
   return withWorkspace(ctx, async (tx) => {
     const [row] = await tx.insert(collections).values({ workspaceId: ctx.workspaceId, ...values }).returning({ id: collections.id });
     await appendAudit(tx, { workspaceId: ctx.workspaceId, actorId, action: "collection.created", targetType: "collection", targetId: row.id, metadata: { name: values.name } });
@@ -302,7 +311,7 @@ export async function insertCollection(ctx: Ctx, actorId: string, values: { name
   });
 }
 
-export async function updateCollectionRow(ctx: Ctx, actorId: string, id: string, values: { name: string; slug: string; description: string }) {
+export async function updateCollectionRow(ctx: Ctx, actorId: Actor, id: string, values: { name: string; slug: string; description: string }) {
   return withWorkspace(ctx, async (tx) => {
     const [row] = await tx
       .update(collections)
@@ -314,7 +323,7 @@ export async function updateCollectionRow(ctx: Ctx, actorId: string, id: string,
   });
 }
 
-export async function deleteCollectionRow(ctx: Ctx, actorId: string, id: string) {
+export async function deleteCollectionRow(ctx: Ctx, actorId: Actor, id: string) {
   return withWorkspace(ctx, async (tx) => {
     const [row] = await tx
       .delete(collections)

@@ -1,6 +1,6 @@
 import "server-only";
 import { and, desc, eq, like, sql, type SQL } from "drizzle-orm";
-import { auditLogs, users } from "../schema";
+import { apiKeys, auditLogs, users } from "../schema";
 import { withWorkspace } from "../tenant";
 
 export type AuditFilters = {
@@ -32,9 +32,11 @@ export async function selectAuditPage(workspaceId: string, filters: AuditFilters
         createdAt: auditLogs.createdAt,
         actorName: users.name,
         actorEmail: users.email,
+        apiKeyName: apiKeys.name,
       })
       .from(auditLogs)
       .leftJoin(users, eq(users.id, auditLogs.actorId))
+      .leftJoin(apiKeys, eq(apiKeys.id, auditLogs.apiKeyId))
       .where(and(...where))
       .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
       .limit(filters.limit + 1),

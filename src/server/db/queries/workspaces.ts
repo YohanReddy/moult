@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { actorUserId, type Actor } from "@/server/actor";
 import type { Role } from "@/lib/roles";
 import { db, type Transaction } from "../client";
 import { DEFAULT_CATEGORIES } from "@/lib/palette";
@@ -14,9 +15,15 @@ export function isUniqueViolation(error: unknown, constraint?: string) {
 
 export async function appendAudit(
   tx: Transaction,
-  entry: { workspaceId: string; actorId: string | null; action: string; targetType: string; targetId?: string; metadata?: Record<string, unknown> },
+  entry: { workspaceId: string; actorId: Actor | null; action: string; targetType: string; targetId?: string; metadata?: Record<string, unknown> },
 ) {
-  await tx.insert(auditLogs).values({ ...entry, metadata: entry.metadata ?? {} });
+  const { actorId: actor, ...rest } = entry;
+  await tx.insert(auditLogs).values({
+    ...rest,
+    actorId: actorUserId(actor),
+    apiKeyId: actor && typeof actor !== "string" ? actor.apiKeyId : null,
+    metadata: entry.metadata ?? {},
+  });
 }
 
 export async function insertWorkspace(input: {
@@ -43,6 +50,11 @@ export async function insertWorkspace(input: {
 export async function selectAllWorkspaceIds() {
   const rows = await db.select({ id: workspaces.id }).from(workspaces);
   return rows.map((row) => row.id);
+}
+
+export async function findUserEmail(userId: string) {
+  const [row] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId));
+  return row?.email ?? null;
 }
 
 export async function findWorkspacesForUser(userId: string) {
@@ -121,6 +133,12 @@ export async function findAccessContext(workspaceId: string, userId: string) {
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
     .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)));
+  return row ?? null;
+}
+
+/** The workspace settings that shape permissions, for callers that are not members (API keys). */
+export async function findWorkspacePolicy(workspaceId: string) {
+  const [row] = await db.select({ requireReview: workspaces.requireReview, timezone: workspaces.timezone }).from(workspaces).where(eq(workspaces.id, workspaceId));
   return row ?? null;
 }
 
