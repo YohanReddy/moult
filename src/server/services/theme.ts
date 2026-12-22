@@ -102,3 +102,10 @@ export async function previewTheme(userId: string, workspaceId: string, input: T
   if (!css.ok) issues.push({ field: "customCss", message: css.line ? `Line ${css.line}: ${css.error}` : css.error });
   return { theme, stylesheet: themeStylesheet(theme), issues };
 }
+
+/** The parts of a theme an email can carry. Logos without a light version fall back to the name. */
+export async function getThemeForEmail(workspaceId: string) {
+  const { accentColor, logoLightAssetId } = themeFromRow(await selectThemeRow(workspaceId));
+  const [asset] = logoLightAssetId ? await selectAssetsByIds(workspaceId, [logoLightAssetId]) : [];
+  return { accentColor, logo: asset ? { url: publicUrl(asset.storageKey), width: asset.width, height: asset.height } : null };
+}

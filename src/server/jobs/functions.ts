@@ -4,6 +4,9 @@ import { siteTag } from "@/server/cache-tags";
 import { checkDomain, pollDelay } from "@/server/services/domains";
 import { selectDomainsToRecheck } from "@/server/db/queries/domains";
 import { publishDueUpdates, publishScheduled, purgeTrash } from "@/server/services/scheduler";
+import { attemptDelivery, nextAttempt, purgeDeveloperLogs, sendDueDeliveries } from "@/server/services/webhooks";
+import { continueSends, sendNextBatch } from "@/server/services/email-publishing";
+import { purgeUnconfirmedSubscribers } from "@/server/services/subscriptions";
 import { inngest } from "./client";
 
 // Scheduled content must appear at once, so stale cache entries are not served (expire: 0).
@@ -37,6 +40,61 @@ const purgeTrashDaily = inngest.createFunction(
 );
 
 /**
+ * Follows one webhook delivery through its attempts. The database row holds the schedule and is
+ * claimed for each attempt, so this and the sweep below can overlap without sending twice (D43).
+ */
+const deliverWebhook = inngest.createFunction(
+  { id: "deliver-webhook", triggers: [{ event: "webhook/created" }] },
+  async ({ event, step }) => {
+    const { workspaceId, deliveryId } = event.data as { workspaceId: string; deliveryId: string };
+    for (let turn = 0; turn < 20; turn++) {
+      const due = await step.run(`next-${turn}`, async () => (await nextAttempt(workspaceId, deliveryId))?.toISOString() ?? null);
+      if (!due) return "finished";
+      await step.sleepUntil(`wait-${turn}`, due);
+      await step.run(`attempt-${turn}`, async () => (await attemptDelivery(workspaceId, deliveryId))?.status ?? "not_due");
+    }
+    return "left-to-sweep";
+  },
+);
+
+/** Catch-up sweep for deliveries whose own job never arrived or stopped. */
+const sweepWebhooks = inngest.createFunction(
+  { id: "sweep-webhooks", triggers: [{ cron: "*/5 * * * *" }] },
+  async ({ step }) => ({ sent: await step.run("send-due", () => sendDueDeliveries()) }),
+);
+
+/**
+ * Emails a published update to its subscribers, one batch per step. The database holds who is left,
+ * so this can stop anywhere, and it, a retry and the sweep below can overlap without sending twice
+ * (D49).
+ */
+const sendUpdateEmail = inngest.createFunction(
+  { id: "send-update-email", triggers: [{ event: "email/send-created" }] },
+  async ({ event, step }) => {
+    const { workspaceId, sendId } = event.data as { workspaceId: string; sendId: string };
+    for (let batch = 0; batch < 500; batch++) {
+      const progress = await step.run(`batch-${batch}`, () => sendNextBatch(workspaceId, sendId));
+      if (progress !== "more") return progress;
+    }
+    return "left-to-sweep";
+  },
+);
+
+/** Catch-up sweep for sends whose own job never arrived or stopped partway. */
+const continueEmailSends = inngest.createFunction(
+  { id: "continue-email-sends", triggers: [{ cron: "*/5 * * * *" }], concurrency: 1 },
+  async ({ step }) => step.run("continue", () => continueSends()),
+);
+
+const purgeSubscribersDaily = inngest.createFunction({ id: "purge-unconfirmed-subscribers", triggers: [{ cron: "45 3 * * *" }] }, async ({ step }) => {
+  await step.run("purge", () => purgeUnconfirmedSubscribers(new Date()));
+});
+
+const purgeLogsDaily = inngest.createFunction({ id: "purge-developer-logs", triggers: [{ cron: "30 3 * * *" }] }, async ({ step }) => {
+  await step.run("purge", () => purgeDeveloperLogs(new Date()));
+});
+
+/**
  * Follows a new domain through ownership and DNS setup: checks quickly at first, then hourly.
  * checkDomain fails the setup after seven days, which ends the loop.
  */
@@ -68,4 +126,4 @@ const recheckDomains = inngest.createFunction(
   },
 );
 
-export const functions = [publishScheduledUpdate, publishDue, purgeTrashDaily, pollNewDomain, recheckDomains];
+export const functions = [publishScheduledUpdate, publishDue, purgeTrashDaily, pollNewDomain, recheckDomains, deliverWebhook, sweepWebhooks, purgeLogsDaily, sendUpdateEmail, continueEmailSends, purgeSubscribersDaily];
