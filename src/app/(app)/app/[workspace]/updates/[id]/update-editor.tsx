@@ -16,12 +16,13 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { Field, FieldError, FieldHint, Input, Label, Textarea } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatDate } from "@/lib/format";
-import { parseMdx, stringifyMdx, type MdxIssue } from "@/lib/mdx";
-import { mdastToTiptap, tiptapToMdast } from "@/lib/mdx/tiptap";
+import { parseMdx, stringifyMdx, type MdxIssue } from "@moult/mdx";
+import { mdastToTiptap, tiptapToMdast } from "@moult/mdx/tiptap";
 import { slugify } from "@/lib/slug";
 import { formatInZone } from "@/lib/timezone";
 import type { Transition, UpdateStatus } from "@/lib/workflow";
 import { saveDraftAction } from "../../../update-actions";
+import { EmailPanel, willEmail, type EmailState } from "./email-panel";
 import { HistoryDialog, type Revision } from "./history-dialog";
 import { WorkflowActions } from "./workflow-actions";
 
@@ -47,6 +48,7 @@ type UpdateProps = {
   publishedAt: string | null;
   scheduledFor: string | null;
   updatedAt: string;
+  source: { kind: "github_release" | "github_pull_request"; repository: string; reference: string; url: string; commitSha: string | null } | null;
 };
 
 type Option = { id: string; name: string };
@@ -118,6 +120,8 @@ export function UpdateEditor({
   requireReview,
   permissions,
   update,
+  email,
+  canManageSettings,
   published,
   revisions,
   products,
@@ -131,6 +135,8 @@ export function UpdateEditor({
   requireReview: boolean;
   permissions: { edit: boolean; trash: boolean; untrash: boolean; duplicate: boolean; transitions: Transition[] };
   update: UpdateProps;
+  email: EmailState;
+  canManageSettings: boolean;
   published: Snapshot | null;
   revisions: Revision[];
   products: Option[];
@@ -170,6 +176,8 @@ export function UpdateEditor({
   const mdxRef = useRef(update.contentMdx);
   // Autosave reads the latest field values from here, so a save never sends a stale closure.
   const fieldsRef = useRef({ title, slug, summary, details });
+  // What the email panel's numbers were worked out from. They come from the server.
+  const audienceRef = useRef(`${update.productId}:${update.releaseDate ?? ""}`);
   const versionRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
@@ -212,6 +220,11 @@ export function UpdateEditor({
         }
         setLastSaved({ title: input.title, summary: input.summary, contentMdx: result.data.mdx });
         setSaveState(stale ? { kind: "pending" } : { kind: "saved", at: result.data.savedAt });
+        const audience = `${input.productId}:${input.releaseDate ?? ""}`;
+        if (audience !== audienceRef.current) {
+          audienceRef.current = audience;
+          router.refresh();
+        }
       } catch {
         setSaveState({ kind: "error", message: "Could not reach the server. Your changes are kept here; we will retry." });
       }
@@ -219,7 +232,7 @@ export function UpdateEditor({
     inFlightRef.current = run;
     await run;
     inFlightRef.current = null;
-  }, [update.id, workspaceSlug]);
+  }, [router, update.id, workspaceSlug]);
 
   const flush = useCallback(async () => {
     if (timerRef.current) {
@@ -384,6 +397,7 @@ export function UpdateEditor({
             scheduledFor={update.scheduledFor}
             timezone={timezone}
             liveUrl={liveUrl}
+            emailAudience={willEmail(email) ? email.audience : 0}
             beforeAction={canEdit ? flush : async () => {}}
           />
         </div>
@@ -619,11 +633,24 @@ export function UpdateEditor({
             />
             <FieldHint id="update-summary-hint">Shown in search results and link previews.</FieldHint>
           </Field>
+          <EmailPanel workspaceSlug={workspaceSlug} updateId={update.id} email={email} live={isPublished} canEdit={canEdit} canManageSettings={canManageSettings} beforeTest={canEdit ? flush : async () => {}} />
           <dl className="flex flex-col gap-3 border-t pt-4 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-fg-muted">First published</dt>
               <dd className="tabular-nums">{update.publishedAt ? formatDate(update.publishedAt) : "Not yet"}</dd>
             </div>
+            {update.source ? (
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-fg-muted">Drafted from</dt>
+                <dd className="flex min-w-0 flex-col items-end text-right">
+                  <a href={update.source.url} target="_blank" rel="noreferrer" className="break-words text-accent-text hover:underline">
+                    {update.source.kind === "github_release" ? "Release" : "Pull request"} {update.source.reference}
+                  </a>
+                  <span className="text-xs break-all text-fg-subtle">{update.source.repository}</span>
+                  {update.source.commitSha ? <span className="font-mono text-xs text-fg-subtle">{update.source.commitSha.slice(0, 7)}</span> : null}
+                </dd>
+              </div>
+            ) : null}
             {requireReview ? (
               <div className="flex justify-between gap-3">
                 <dt className="text-fg-muted">Review</dt>

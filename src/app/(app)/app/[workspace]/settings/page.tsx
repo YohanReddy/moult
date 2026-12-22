@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { atLeast } from "@/lib/roles";
 import { env } from "@/lib/env";
 import { requireWorkspace } from "@/server/auth/session";
+import { getEmailSettings, trackingAvailable } from "@/server/services/email-settings";
 import { getMembers } from "@/server/services/workspaces";
+import { EmailSettingsForm } from "./email-settings-form";
 import { GeneralSettings, MembersSettings } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -18,6 +20,7 @@ export default async function SettingsPage({ params }: PageProps<"/app/[workspac
   const { user, access } = await requireWorkspace(slug, `/app/${slug}/settings`);
   const { members, invitations } = await getMembers(user.id, access.id);
   const isAdmin = atLeast(access.role, "admin");
+  const email = isAdmin ? await getEmailSettings(user.id, access.id) : null;
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-8 px-4 py-6 sm:px-6 lg:py-8">
@@ -31,6 +34,23 @@ export default async function SettingsPage({ params }: PageProps<"/app/[workspac
         canEdit={isAdmin}
         timezones={timezones(access.timezone)}
       />
+      {isAdmin ? (
+        <EmailSettingsForm
+          workspaceSlug={access.slug}
+          workspaceName={access.name}
+          trackingAvailable={trackingAvailable}
+          settings={
+            email && {
+              senderName: email.senderName,
+              replyTo: email.replyTo,
+              postalAddress: email.postalAddress,
+              emailOnPublish: email.emailOnPublish,
+              tracking: email.tracking,
+              privacyPolicyUrl: email.privacyPolicyUrl ?? "",
+            }
+          }
+        />
+      ) : null}
       <MembersSettings
         workspaceSlug={access.slug}
         currentUserId={user.id}

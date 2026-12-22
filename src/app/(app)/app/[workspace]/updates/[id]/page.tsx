@@ -6,6 +6,7 @@ import { requireWorkspace } from "@/server/auth/session";
 import { siteUrl } from "@/server/site-url";
 import { listCategories, listProducts, listTags } from "@/server/services/taxonomy";
 import { getUpdate, listRevisions } from "@/server/services/updates";
+import { getUpdateEmailState } from "@/server/services/email-publishing";
 import { getMembers } from "@/server/services/workspaces";
 import { UpdateEditor } from "./update-editor";
 
@@ -16,12 +17,13 @@ export default async function UpdateEditorPage({ params }: PageProps<"/app/[work
   const { user, access } = await requireWorkspace(slug, `/app/${slug}/updates/${id}`);
   const update = await getUpdate(user.id, access.id, id);
   if (!update) notFound();
-  const [revisions, products, categories, tags, { members }] = await Promise.all([
+  const [revisions, products, categories, tags, { members }, email] = await Promise.all([
     listRevisions(user.id, access.id, id),
     listProducts(user.id, access.id),
     listCategories(user.id, access.id),
     listTags(user.id, access.id),
     getMembers(user.id, access.id),
+    getUpdateEmailState(user.id, access.id, update),
   ]);
 
   const trashed = Boolean(update.deletedAt);
@@ -62,7 +64,10 @@ export default async function UpdateEditorPage({ params }: PageProps<"/app/[work
         publishedAt: update.publishedAt?.toISOString() ?? null,
         scheduledFor: update.scheduledFor?.toISOString() ?? null,
         updatedAt: update.updatedAt.toISOString(),
+        source: update.source,
       }}
+      email={email}
+      canManageSettings={can(access.role, "settings.manage", ctx)}
       published={update.published}
       revisions={revisions.map((revision) => ({
         id: revision.id,

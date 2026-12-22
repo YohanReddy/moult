@@ -31,11 +31,13 @@ export default async function WorkspaceLayout({
         { key: "categories", label: "Categories", href: `${base}/categories` },
         { key: "tags", label: "Tags", href: `${base}/tags` },
         { key: "collections", label: "Collections", href: `${base}/collections` },
+        ...(can(access.role, "subscribers.manage", review) ? [{ key: "subscribers" as const, label: "Subscribers", href: `${base}/subscribers` }] : []),
         ...(can(access.role, "audit.read", review) ? [{ key: "audit" as const, label: "Audit log", href: `${base}/audit` }] : []),
         ...(can(access.role, "settings.manage", review)
           ? [
               { key: "appearance" as const, label: "Appearance", href: `${base}/appearance` },
               { key: "domains" as const, label: "Domains", href: `${base}/domains` },
+              { key: "developers" as const, label: "Developers", href: `${base}/developers` },
             ]
           : []),
         { key: "settings", label: "Settings", href: `${base}/settings` },

@@ -29,9 +29,9 @@ import { formatInZone, utcToZonedParts, zonedTimeToUtc } from "@/lib/timezone";
 import type { Transition, UpdateStatus } from "@/lib/workflow";
 import { duplicateAction, transitionAction, trashAction, untrashAction } from "../../../update-actions";
 
-type Confirmable = "unpublish" | "archive" | "trash" | "unschedule";
+type Confirmable = "publish" | "unpublish" | "archive" | "trash" | "unschedule";
 
-const confirmations: Record<Confirmable, { title: string; description: string; label: string }> = {
+const confirmations: Record<Exclude<Confirmable, "publish">, { title: string; description: string; label: string }> = {
   unpublish: {
     title: "Unpublish this update?",
     description: "It leaves the public changelog and returns to drafts. You can publish it again later.",
@@ -232,6 +232,7 @@ export function WorkflowActions({
   scheduledFor,
   timezone,
   liveUrl,
+  emailAudience,
   beforeAction,
 }: {
   workspaceSlug: string;
@@ -248,6 +249,8 @@ export function WorkflowActions({
   scheduledFor: string | null;
   timezone: string;
   liveUrl: string;
+  /** How many people publishing would email. An email cannot be taken back, so publishing asks first. */
+  emailAudience: number;
   beforeAction: () => Promise<void>;
 }) {
   const router = useRouter();
@@ -341,6 +344,9 @@ export function WorkflowActions({
   }
   if (canTrash) menu.push({ key: "trash", label: "Move to trash", icon: <Trash2 aria-hidden />, onSelect: () => setConfirm("trash"), danger: true });
 
+  const people = `${emailAudience.toLocaleString("en")} ${emailAudience === 1 ? "subscriber" : "subscribers"}`;
+  const confirmation = confirm === "publish" ? { title: `Publish and email ${people}?`, description: "The update goes live, and the email goes out right away. An email can’t be taken back.", label: "Publish and email" } : confirm ? confirmations[confirm] : null;
+
   return (
     <>
       {allowed.has("request_changes") ? (
@@ -355,7 +361,7 @@ export function WorkflowActions({
           variant="primary"
           loading={busy === primary.transition}
           disabled={Boolean(needsContent && blocked) || busy !== null}
-          onClick={() => void run(primary.transition, {}, primary.success)}
+          onClick={() => (primary.transition === "publish" && emailAudience ? setConfirm("publish") : void run(primary.transition, {}, primary.success))}
         >
           {primary.label}
         </Button>
@@ -388,13 +394,13 @@ export function WorkflowActions({
         onSchedule={(iso) => run("schedule", { scheduledFor: iso }, `Scheduled for ${formatInZone(iso, timezone)}`)}
       />
       <RequestChangesDialog open={requesting} onOpenChange={setRequesting} onSubmit={(note) => run("request_changes", { note }, "Sent back with your note")} />
-      {confirm ? (
+      {confirm && confirmation ? (
         <ConfirmDialog
           open
           onOpenChange={(open) => !open && setConfirm(null)}
-          title={confirmations[confirm].title}
-          description={confirmations[confirm].description}
-          confirmLabel={confirmations[confirm].label}
+          title={confirmation.title}
+          description={confirmation.description}
+          confirmLabel={confirmation.label}
           confirmVariant={confirm === "trash" || confirm === "unpublish" ? "danger" : "primary"}
           onConfirm={async () => {
             if (confirm === "trash") {
@@ -405,7 +411,7 @@ export function WorkflowActions({
               router.push(`/app/${workspaceSlug}/updates`);
               return;
             }
-            const labels = { unpublish: "Update unpublished", archive: "Update archived", unschedule: "Schedule cancelled" } as const;
+            const labels = { publish: "Update published", unpublish: "Update unpublished", archive: "Update archived", unschedule: "Schedule cancelled" } as const;
             await run(confirm, {}, labels[confirm]);
           }}
         />

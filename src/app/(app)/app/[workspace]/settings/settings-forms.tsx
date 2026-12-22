@@ -20,6 +20,7 @@ import { Field, FieldError, FieldHint, Input, Label } from "@/components/ui/fiel
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatDate } from "@/lib/format";
 import { assignableRoles, roleDescriptions, roleLabels, type Role } from "@/lib/roles";
+import { Section } from "./section";
 import {
   changeRoleAction,
   inviteMemberAction,
@@ -27,20 +28,6 @@ import {
   revokeInvitationAction,
   updateSettingsAction,
 } from "../../actions";
-
-function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
-  return (
-    <section aria-labelledby={`${title}-title`} className="flex flex-col gap-3">
-      <div className="flex flex-col gap-0.5">
-        <h2 id={`${title}-title`} className="text-base font-semibold">
-          {title}
-        </h2>
-        <p className="text-sm text-fg-muted">{description}</p>
-      </div>
-      {children}
-    </section>
-  );
-}
 
 export function GeneralSettings({
   workspace,
