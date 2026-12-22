@@ -1,0 +1,5 @@
+@import "../../../src/app/globals.css";
+@source "../../../src/components/site";
+@source "../../../src/components/updates";
+@source "../../../src/lib/palette.ts";
+@source "./preview.tsx";

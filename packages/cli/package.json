@@ -1,0 +1,25 @@
+{
+  "name": "@moult/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Validate, preview and publish Moult updates from files and CI.",
+  "type": "module",
+  "bin": {
+    "moult": "./dist/moult.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@moult/mdx": "workspace:*",
+    "@tailwindcss/cli": "^4.3.5",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "4.3.3"
+  }
+}
