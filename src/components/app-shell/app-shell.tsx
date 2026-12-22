@@ -4,6 +4,7 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import {
   Check,
   ChevronsUpDown,
+  Code,
   ExternalLink,
   FilePlus2,
   LayoutList,
@@ -19,6 +20,7 @@ import {
   Settings,
   Shapes,
   Tags,
+  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -50,9 +52,11 @@ const icons = {
   categories: Shapes,
   tags: Tags,
   collections: Library,
+  subscribers: Users,
   audit: ScrollText,
   appearance: Paintbrush,
   domains: Globe,
+  developers: Code,
   settings: Settings,
 } as const;
 

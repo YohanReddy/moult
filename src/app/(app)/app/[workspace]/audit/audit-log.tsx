@@ -39,6 +39,10 @@ function details(entry: Entry, timezone: string) {
   if (typeof meta.note === "string") parts.push(`Note: ${meta.note}`);
   if (typeof meta.scheduledFor === "string") parts.push(`For ${formatInZone(meta.scheduledFor, timezone)}`);
   if (entry.action === "member.role_changed" && typeof meta.from === "string" && typeof meta.to === "string") parts.push(`${meta.from} → ${meta.to}`);
+  if (typeof meta.source === "string") parts.push(`From ${meta.source}`);
+  if (typeof meta.reason === "string") parts.push(meta.reason);
+  if (entry.action === "content.imported") parts.push(`${Number(meta.created)} created, ${Number(meta.updated)} replaced, ${Number(meta.skipped)} skipped, ${Number(meta.failed)} with errors`);
+  if (entry.action === "content.exported") parts.push(`${Number(meta.updates)} ${meta.updates === 1 ? "update" : "updates"}`);
   if (entry.action === "workspace.settings_changed") {
     for (const [key, value] of Object.entries(meta)) {
       const change = value as { from?: unknown; to?: unknown } | null;
@@ -143,7 +147,7 @@ export function AuditLog({
                   </time>
                   <div className="flex min-w-0 flex-col gap-0.5 text-sm">
                     <p>
-                      <span className="font-medium">{entry.actorName ?? (entry.action === "update.publish" ? "Scheduler" : "System")}</span> {auditLabel(entry.action)}
+                      <span className="font-medium">{entry.actorName ?? (entry.action === "update.publish" ? "Scheduler" : typeof entry.metadata.source === "string" ? "GitHub" : "System")}</span> {auditLabel(entry.action)}
                       {about ? (
                         <>
                           {": "}

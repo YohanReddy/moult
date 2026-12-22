@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import { Code, DocsHeader, Section } from "@/components/docs/parts";
 import { env } from "@/lib/env";
 
 export const metadata: Metadata = {
@@ -9,39 +9,13 @@ export const metadata: Metadata = {
 
 const SUBDOMAIN = `acme.${env.SITES_DOMAIN.split(":")[0]}`;
 
-function Code({ children, label }: { children: string; label: string }) {
-  return (
-    <figure className="flex flex-col gap-1.5">
-      <figcaption className="text-xs font-medium text-fg-muted">{label}</figcaption>
-      <pre className="overflow-x-auto rounded-md border bg-subtle p-3 font-mono text-xs leading-5" tabIndex={0}>
-        <code>{children}</code>
-      </pre>
-    </figure>
-  );
-}
-
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="text-lg font-semibold tracking-tight">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
 export default function SubdirectoryGuide() {
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-10 px-4 py-10 text-sm leading-6 sm:px-6 lg:py-16">
-      <header className="flex flex-col gap-2">
-        <p className="text-xs font-medium text-fg-muted">Moult guides</p>
-        <h1 className="text-2xl font-semibold tracking-tight text-balance">Host your changelog in a subdirectory</h1>
-        <p className="text-base text-fg-muted text-pretty">
-          Serve the changelog at a path on your own site, like <span className="font-mono">example.com/changelog</span>, so it shares your domain’s search ranking and looks like part of
-          your site. Your server forwards requests for that path to Moult.
-        </p>
-      </header>
+    <>
+      <DocsHeader title="Host your changelog in a subdirectory">
+        Serve the changelog at a path on your own site, like <span className="font-mono">example.com/changelog</span>, so it shares your domain’s search ranking and looks like part of your site.
+        Your server forwards requests for that path to Moult.
+      </DocsHeader>
 
       <Section id="how" title="How it works">
         <ol className="flex list-decimal flex-col gap-2 pl-5">
@@ -141,6 +115,6 @@ proxy_redirect off;`}</Code>
         </ul>
         <p className="text-fg-muted">To stop, turn subdirectory hosting off in Moult first, then remove the forwarding rules.</p>
       </Section>
-    </main>
+    </>
   );
 }

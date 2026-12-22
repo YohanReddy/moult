@@ -1,11 +1,12 @@
 "use client";
 
-import { Check, Copy, Globe, RefreshCw, Trash2 } from "lucide-react";
+import { Globe, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { addDomainAction, checkDomainAction, removeDomainAction } from "@/app/(app)/app/site-actions";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/ui/copy-button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Card, EmptyState } from "@/components/ui/feedback";
 import { Field, FieldError, FieldHint, Input, Label } from "@/components/ui/field";
@@ -32,24 +33,6 @@ const STATUS: { [K in Status]: { label: string; tone: BadgeTone } } = {
   misconfigured: { label: "Misconfigured", tone: "danger" },
   failed: { label: "Setup expired", tone: "danger" },
 };
-
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={copied ? `${label} copied` : `Copy ${label}`}
-      onClick={async () => {
-        await navigator.clipboard.writeText(value);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1500);
-      }}
-    >
-      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-    </Button>
-  );
-}
 
 function RecordsTable({ records, caption }: { records: DnsRow[]; caption: string }) {
   return (

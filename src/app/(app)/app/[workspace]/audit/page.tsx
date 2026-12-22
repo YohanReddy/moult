@@ -39,7 +39,7 @@ export default async function AuditPage({ params, searchParams }: PageProps<"/ap
         targetId: entry.targetId,
         metadata: (entry.metadata ?? {}) as Record<string, unknown>,
         createdAt: entry.createdAt.toISOString(),
-        actorName: entry.actorName,
+        actorName: entry.actorName ?? (entry.apiKeyName ? `API key “${entry.apiKeyName}”` : null),
       }))}
     />
   );
