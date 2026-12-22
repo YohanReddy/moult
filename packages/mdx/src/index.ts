@@ -33,6 +33,11 @@ const stringifier = unified()
     listItemIndent: "one",
     incrementListMarker: true,
     resourceLink: true,
+    // A paragraph that starts with one of these words would read as code when parsed again.
+    unsafe: [
+      { atBreak: true, character: "i", after: "mport[ \\t]" },
+      { atBreak: true, character: "e", after: "xport[ \\t]" },
+    ],
   });
 
 /* ------------------------------------------------------------------ Parse and validate */

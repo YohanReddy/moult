@@ -68,6 +68,15 @@ describe("canonical form", () => {
   });
 });
 
+describe("paragraphs that start like code", () => {
+  it.each(["export your data as CSV", "import contacts from a file", "exports are faster"])("keeps them as text: %s", (text) => {
+    const mdx = stringifyMdx({ type: "root", children: [{ type: "paragraph", children: [{ type: "text", value: text }] }] });
+    const parsed = parseMdx(mdx);
+    expect(parsed.ok && plainText(parsed.tree).trim()).toBe(text);
+    expect(canonical(mdx)).toBe(mdx);
+  });
+});
+
 describe("validation rejects unsafe or unsupported MDX", () => {
   const rejects: [string, string, RegExp][] = [
     ["ESM import", 'import X from "x"\n\nHi', /import and export/],
