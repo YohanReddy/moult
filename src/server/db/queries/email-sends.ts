@@ -5,7 +5,10 @@ import type { Cursor } from "@/server/cursor";
 import type { Transaction } from "../client";
 import { emailRecipients, emailSends, products, subscribers, updateRevisions, updates } from "../schema";
 import { afterCommit, withWorkspace } from "../tenant";
+import { recordEvents } from "./analytics";
+import { coveredSubscribers } from "./billing";
 import { readEmailSettings } from "./email-settings";
+import { readPlan } from "./plan";
 import { suppressSubscriber, wantsProduct } from "./subscribers";
 
 type Ctx = { workspaceId: string };
@@ -65,6 +68,7 @@ export async function enqueueUpdateEmail(tx: Transaction, workspaceId: string, u
     insert into email_recipients (workspace_id, send_id, subscriber_id)
     select ${workspaceId}::uuid, ${send.id}::uuid, "subscribers"."id" from subscribers
     where "subscribers"."workspace_id" = ${workspaceId} and "subscribers"."status" = 'active' and ${wantsProduct(sql`${update.productId}::uuid`)}
+      and ${coveredSubscribers(workspaceId, await readPlan(tx, workspaceId))}
     on conflict do nothing`);
   const [{ total }] = await tx.select({ total: count() }).from(emailRecipients).where(and(eq(emailRecipients.workspaceId, workspaceId), eq(emailRecipients.sendId, send.id)));
   if (!total) {
@@ -205,9 +209,15 @@ export async function markSent(ctx: Ctx, ids: string[], providerIds: string[], n
       sql`, `,
     );
     await tx.execute(sql`
-      update email_recipients r set status = 'sent', provider_id = v.provider_id, sent_at = ${now.toISOString()}::timestamptz
-      from (values ${values}) as v(id, provider_id)
-      where r.workspace_id = ${ctx.workspaceId} and r.id = v.id and r.status = 'sending'`);
+      with sent as (
+        update email_recipients r set status = 'sent', provider_id = v.provider_id, sent_at = ${now.toISOString()}::timestamptz
+        from (values ${values}) as v(id, provider_id)
+        where r.workspace_id = ${ctx.workspaceId} and r.id = v.id and r.status = 'sending'
+        returning r.send_id, r.tracked
+      )
+      insert into analytics_events (workspace_id, type, update_id, product_id, props)
+      select ${ctx.workspaceId}::uuid, 'email_sent', s.update_id, s.product_id, jsonb_build_object('tracked', sent.tracked)
+      from sent join email_sends s on s.id = sent.send_id and s.workspace_id = ${ctx.workspaceId}`);
   });
 }
 
@@ -262,7 +272,16 @@ export async function recordDeliveryEvent(ctx: Ctx, target: { recipientId?: stri
         await tx.update(emailRecipients).set({ status: "failed", error: detail?.slice(0, 500) }).where(mine);
       } else if (row.tracked || (event !== "opened" && event !== "clicked")) {
         const column = EVENT_COLUMN[event];
-        await tx.update(emailRecipients).set({ [column]: at, ...(event === "bounced" && detail ? { error: detail.slice(0, 500) } : {}) }).where(and(mine, isNull(emailRecipients[column])));
+        const [first] = await tx
+          .update(emailRecipients)
+          .set({ [column]: at, ...(event === "bounced" && detail ? { error: detail.slice(0, 500) } : {}) })
+          .where(and(mine, isNull(emailRecipients[column])))
+          .returning({ sendId: emailRecipients.sendId });
+        if (first) {
+          const [send] = await tx.select({ updateId: emailSends.updateId, productId: emailSends.productId }).from(emailSends).where(and(eq(emailSends.workspaceId, ctx.workspaceId), eq(emailSends.id, first.sendId)));
+          // Counted when we hear of it, not at the provider's time, so a finished day never changes.
+          await recordEvents(tx, ctx.workspaceId, [{ type: `email_${event}`, ...send }]);
+        }
       }
     }
     if (subscriberId && (event === "bounced" || event === "complained")) await suppressSubscriber(tx, ctx.workspaceId, subscriberId, event);
@@ -320,7 +339,7 @@ export async function countAudience(ctx: Ctx, productId: string) {
     const [row] = await tx
       .select({ total: count() })
       .from(subscribers)
-      .where(and(eq(subscribers.workspaceId, ctx.workspaceId), eq(subscribers.status, "active"), wantsProduct(sql`${productId}::uuid`)));
+      .where(and(eq(subscribers.workspaceId, ctx.workspaceId), eq(subscribers.status, "active"), wantsProduct(sql`${productId}::uuid`), coveredSubscribers(ctx.workspaceId, await readPlan(tx, ctx.workspaceId))));
     return row.total;
   });
 }

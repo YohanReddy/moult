@@ -1,11 +1,26 @@
 import "server-only";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { plans } from "@/server/billing/plans";
 import { actorUserId, type Actor } from "@/server/actor";
 import type { Role } from "@/lib/roles";
 import { db, type Transaction } from "../client";
 import { DEFAULT_CATEGORIES } from "@/lib/palette";
 import { auditLogs, categories, invitations, products, themes, users, workspaceMembers, workspaces } from "../schema";
 import { withWorkspace } from "../tenant";
+import { onPro } from "./plan";
+
+/**
+ * How many members come before this one: the owner first, then whoever joined earlier. Members past
+ * the plan's limit keep their role on record but act as viewers.
+ */
+const membersAhead = sql<number>`(select count(*)::int from workspace_members o where o.workspace_id = "workspace_members"."workspace_id" and o.user_id <> "workspace_members"."user_id" and (o.role = 'owner' or (o.created_at, o.user_id) < ("workspace_members"."created_at", "workspace_members"."user_id")))`;
+const planColumns = { pro: onPro(sql`"workspace_members"."workspace_id"`), ahead: membersAhead };
+
+function withSeat<T extends { role: Role; pro: boolean; ahead: number }>({ pro, ahead, ...row }: T) {
+  const plan = plans[pro ? "pro" : "free"];
+  const overLimit = row.role !== "owner" && plan.limits.members !== null && ahead >= plan.limits.members;
+  return { ...row, role: overLimit ? ("viewer" as const) : row.role, plan: plan.id, overLimit };
+}
 
 export function isUniqueViolation(error: unknown, constraint?: string) {
   const cause = (error as { cause?: { code?: string; constraint_name?: string } })?.cause ?? error;
@@ -75,6 +90,7 @@ export async function findMembership(userId: string, where: { slug: string } | {
       role: workspaceMembers.role,
       requireReview: workspaces.requireReview,
       timezone: workspaces.timezone,
+      ...planColumns,
     })
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
@@ -85,7 +101,7 @@ export async function findMembership(userId: string, where: { slug: string } | {
       ),
     )
     .limit(1);
-  return row ?? null;
+  return row ? withSeat(row) : null;
 }
 
 export async function workspaceSlugTaken(slug: string) {
@@ -118,22 +134,24 @@ export async function updateWorkspaceRow(workspaceId: string, actorId: string, v
 /* ------------------------------------------------------------------ Members */
 
 export async function listMembers(workspaceId: string) {
-  return db
-    .select({ userId: users.id, name: users.name, email: users.email, role: workspaceMembers.role, joinedAt: workspaceMembers.createdAt })
+  const rows = await db
+    .select({ userId: users.id, name: users.name, email: users.email, role: workspaceMembers.role, joinedAt: workspaceMembers.createdAt, ...planColumns })
     .from(workspaceMembers)
     .innerJoin(users, eq(users.id, workspaceMembers.userId))
     .where(eq(workspaceMembers.workspaceId, workspaceId))
     .orderBy(asc(users.name));
+  // The role on record: admins change that one, whatever the plan allows today.
+  return rows.map((row) => ({ ...withSeat(row), role: row.role }));
 }
 
-/** Everything a permission check needs: the member's role and the workspace's review setting. */
+/** Everything a permission check needs: the member's role, as far as the plan allows it, and the workspace's review setting. */
 export async function findAccessContext(workspaceId: string, userId: string) {
   const [row] = await db
-    .select({ role: workspaceMembers.role, requireReview: workspaces.requireReview, timezone: workspaces.timezone })
+    .select({ role: workspaceMembers.role, requireReview: workspaces.requireReview, timezone: workspaces.timezone, ...planColumns })
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
     .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)));
-  return row ?? null;
+  return row ? withSeat(row) : null;
 }
 
 /** The workspace settings that shape permissions, for callers that are not members (API keys). */
@@ -142,6 +160,7 @@ export async function findWorkspacePolicy(workspaceId: string) {
   return row ?? null;
 }
 
+/** The role on record. For what someone may do, use findAccessContext. */
 export async function findMemberRole(workspaceId: string, userId: string): Promise<Role | null> {
   const [row] = await db
     .select({ role: workspaceMembers.role })

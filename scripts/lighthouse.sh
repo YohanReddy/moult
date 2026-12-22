@@ -18,5 +18,7 @@ export DOMAINS_DRIVER=vercel VERCEL_API_TOKEN=unused-public-pages-add-no-domains
 # Public pages count no API requests and read no stored secrets; the build only needs valid settings.
 export RATELIMIT_DRIVER=upstash UPSTASH_REDIS_REST_URL=https://unused.invalid UPSTASH_REDIS_REST_TOKEN=unused
 export ENCRYPTION_KEY="${ENCRYPTION_KEY:-unused-public-pages-read-no-stored-secrets}"
+# Public pages take no payments.
+export DODO_PAYMENTS_API_KEY=unused DODO_PAYMENTS_WEBHOOK_KEY=whsec_dW51c2Vk DODO_PAYMENTS_PRODUCT_PRO=unused
 pnpm build
 pnpm exec lhci autorun "$@"

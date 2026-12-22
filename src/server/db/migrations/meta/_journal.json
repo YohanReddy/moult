@@ -64,6 +64,34 @@
       "when": 1797936440337,
       "tag": "0008_phase5_distribution",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797938932818,
+      "tag": "0009_phase6_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797939940004,
+      "tag": "0010_phase6_analytics",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797940534897,
+      "tag": "0011_phase6_ai",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797941919750,
+      "tag": "0012_phase6_similar",
+      "breakpoints": true
     }
   ]
 }

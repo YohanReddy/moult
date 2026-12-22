@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  bigserial,
   boolean,
   customType,
   date,
@@ -14,6 +15,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  vector,
 } from "drizzle-orm/pg-core";
 
 const timestamps = {
@@ -338,8 +340,11 @@ export const updateRevisions = pgTable(
     title: text("title").notNull(),
     summary: text("summary").notNull(),
     contentMdx: text("content_mdx").notNull(),
-    // "autosave" snapshots, "publish" snapshots, or "restore" when an older revision was restored.
+    // "autosave" snapshots, "publish" snapshots, "restore" when an older revision was restored, or
+    // "suggestion" when someone applied what AI wrote.
     reason: text("reason").notNull(),
+    // Who wrote the text of this snapshot.
+    source: text("source").$type<"person" | "ai">().notNull().default("person"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     // Public search reads published revisions only, so unpublished edits can never match (D33).
     search: tsvector("search").generatedAlwaysAs(
@@ -408,6 +413,8 @@ export const themes = pgTable("themes", {
   seoDescription: text("seo_description"),
   // Sanitized on save (src/lib/theme/css.ts) and scoped to the theme root.
   customCss: text("custom_css").notNull().default(""),
+  // Only counts on plans that may hide it.
+  showBadge: boolean("show_badge").notNull().default(true),
   ...timestamps,
 });
 
@@ -778,3 +785,180 @@ export const githubEvents = pgTable("github_events", {
   deliveryId: text("delivery_id").primaryKey(),
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/* ---------------------------------------------------------------- Billing (Phase 6) */
+
+/** Dodo's own names, stored as they come. What they mean for access is decided once, in accessUntil. */
+export const subscriptionStatusEnum = pgEnum("subscription_status", ["pending", "active", "past_due", "on_hold", "paused", "cancelled", "failed", "expired"]);
+
+// One row per Dodo subscription. Written only by the billing webhook. No RLS: the public site's
+// host lookup needs the plan before any workspace is chosen. Every query names the workspace.
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    dodoSubscriptionId: text("dodo_subscription_id").notNull().unique(),
+    dodoCustomerId: text("dodo_customer_id").notNull(),
+    plan: text("plan").$type<"pro">().notNull(),
+    status: subscriptionStatusEnum("status").notNull(),
+    currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }).notNull(),
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+    // The workspace has the plan until this moment. Null when the subscription gives no access.
+    accessUntil: timestamp("access_until", { withTimezone: true }),
+    // When the plan's end was dealt with: recorded, announced, public site refreshed.
+    lapsedAt: timestamp("lapsed_at", { withTimezone: true }),
+    // Dodo's time for the newest event applied. Older ones that arrive late are ignored.
+    lastEventAt: timestamp("last_event_at", { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    index("subscriptions_workspace_idx").on(t.workspaceId),
+    index("subscriptions_to_lapse_idx").on(t.accessUntil).where(sql`${t.lapsedAt} is null and ${t.accessUntil} is not null`),
+  ],
+);
+
+// Billing webhook ids already handled, and what came of them, for reconciling with Dodo.
+export const billingEvents = pgTable("billing_events", {
+  eventId: text("event_id").primaryKey(),
+  type: text("type").notNull(),
+  dodoSubscriptionId: text("dodo_subscription_id"),
+  outcome: text("outcome").notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ---------------------------------------------------------------- Analytics (Phase 6) */
+
+export const analyticsEventEnum = pgEnum("analytics_event", [
+  "page_view",
+  "update_view",
+  "search",
+  "widget_open",
+  "widget_click",
+  "subscribe",
+  "unsubscribe",
+  "email_sent",
+  "email_delivered",
+  "email_bounced",
+  "email_complained",
+  "email_opened",
+  "email_clicked",
+]);
+
+/** The few extra facts some events have. Never anything that says who. */
+export type AnalyticsProps = { query?: string; results?: number; source?: "page" | "widget"; tracked?: boolean };
+
+// One row per thing that happened, kept 13 months. Never holds an address, an email or a subscriber:
+// `visitor` is a hash with a random salt that is deleted a day later (D57). The update and product
+// are plain ids, so deleting either does not rewrite history.
+export const analyticsEvents = pgTable(
+  "analytics_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    type: analyticsEventEnum("type").notNull(),
+    updateId: uuid("update_id"),
+    productId: uuid("product_id"),
+    visitor: text("visitor"),
+    referrerHost: text("referrer_host"),
+    path: text("path"),
+    country: text("country"),
+    device: text("device").$type<"desktop" | "mobile" | "tablet">(),
+    props: jsonb("props").$type<AnalyticsProps>().notNull().default({}),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("analytics_events_workspace_time_idx").on(t.workspaceId, t.occurredAt)],
+);
+
+// Finished days (UTC), added up. `metric` is an event type, or "views" for both kinds of view;
+// `dimension` says what `value` is: an update id, a referrer, a search query.
+export const analyticsDaily = pgTable(
+  "analytics_daily",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    metric: text("metric").notNull(),
+    dimension: text("dimension").notNull(),
+    value: text("value").notNull(),
+    events: integer("events").notNull(),
+    visitors: integer("visitors").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.day, t.metric, t.dimension, t.value] })],
+);
+
+// The last day in analytics_daily. Later days are read from the events themselves.
+export const analyticsProgress = pgTable("analytics_progress", {
+  workspaceId: uuid("workspace_id")
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  rolledThrough: date("rolled_through").notNull(),
+});
+
+// One random salt per UTC day, deleted when the day is over. Holds no tenant data.
+export const analyticsSalts = pgTable("analytics_salts", {
+  day: date("day").primaryKey(),
+  salt: text("salt").notNull(),
+});
+
+/* ------------------------------------------------------------------ AI (Phase 6) */
+
+/** Per-workspace AI settings. No row means AI is off. */
+export const aiSettings = pgTable("ai_settings", {
+  workspaceId: uuid("workspace_id")
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  voiceGuide: text("voice_guide").notNull().default(""),
+  ...timestamps,
+});
+
+/** Every call to a model. Holds what was used and by whom, never the text that went in or came out. */
+export const aiGenerations = pgTable(
+  "ai_generations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    updateId: uuid("update_id").references(() => updates.id, { onDelete: "set null" }),
+    feature: text("feature").notNull(),
+    model: text("model").notNull(),
+    // "started" stays when the server stopped before the answer was complete.
+    status: text("status").$type<"started" | "completed" | "failed" | "cancelled">().notNull().default("started"),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    // What it worked from: a pull request address, or the ids of updates.
+    sourceRef: text("source_ref"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    // When a person first applied the suggestion.
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+  },
+  (t) => [index("ai_generations_workspace_time_idx").on(t.workspaceId, t.createdAt)],
+);
+
+/** Where an update's text sits in meaning, to find updates about the same thing. Rebuilt whenever the text or the model changes. */
+export const updateEmbeddings = pgTable(
+  "update_embeddings",
+  {
+    updateId: uuid("update_id")
+      .primaryKey()
+      .references(() => updates.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    contentHash: text("content_hash").notNull(),
+    model: text("model").notNull(),
+    embedding: vector("embedding", { dimensions: 1536 }).notNull(),
+    ...timestamps,
+  },
+  (t) => [index("update_embeddings_workspace_idx").on(t.workspaceId)],
+);

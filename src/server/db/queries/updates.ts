@@ -186,7 +186,7 @@ export async function selectUpdateState(ctx: Ctx, ids: string[]) {
   if (!ids.length) return [];
   return withWorkspace(ctx, (tx) =>
     tx
-      .select({ id: updates.id, status: updates.status, deletedAt: updates.deletedAt, title: updates.title, contentMdx: updates.contentMdx })
+      .select({ id: updates.id, status: updates.status, deletedAt: updates.deletedAt, title: updates.title, contentMdx: updates.contentMdx, productId: updates.productId })
       .from(updates)
       .where(and(eq(updates.workspaceId, ctx.workspaceId), inArray(updates.id, ids))),
   );
@@ -505,7 +505,7 @@ export async function setUpdateField(
 export async function selectRevisions(ctx: Ctx, updateId: string) {
   return withWorkspace(ctx, (tx) =>
     tx
-      .select({ id: updateRevisions.id, title: updateRevisions.title, reason: updateRevisions.reason, createdAt: updateRevisions.createdAt, authorName: users.name })
+      .select({ id: updateRevisions.id, title: updateRevisions.title, reason: updateRevisions.reason, source: updateRevisions.source, createdAt: updateRevisions.createdAt, authorName: users.name })
       .from(updateRevisions)
       .leftJoin(users, eq(users.id, updateRevisions.authorId))
       .where(and(eq(updateRevisions.workspaceId, ctx.workspaceId), eq(updateRevisions.updateId, updateId)))
@@ -537,7 +537,7 @@ export async function restoreRevisionRow(ctx: Ctx, actorId: Actor, updateId: str
       .where(and(eq(updates.workspaceId, ctx.workspaceId), eq(updates.id, updateId), isNull(updates.deletedAt)))
       .returning({ id: updates.id });
     if (!row) return null;
-    await tx.insert(updateRevisions).values({ workspaceId: ctx.workspaceId, updateId, authorId: actorUserId(actorId), reason: "restore", ...values });
+    await tx.insert(updateRevisions).values({ workspaceId: ctx.workspaceId, updateId, authorId: actorUserId(actorId), reason: "restore", source: revision.source, ...values });
     await appendAudit(tx, { workspaceId: ctx.workspaceId, actorId, action: "update.revision_restored", targetType: "update", targetId: updateId, metadata: { revisionId } });
     await enqueueUpdateEvent(tx, ctx.workspaceId, updateId, "update.updated");
     return values;

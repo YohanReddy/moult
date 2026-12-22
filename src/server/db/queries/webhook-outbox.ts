@@ -5,6 +5,7 @@ import { dispatch } from "@/server/jobs/dispatch";
 import type { Transaction } from "../client";
 import { subscribers, webhookDeliveries, webhookEndpoints } from "../schema";
 import { afterCommit } from "../tenant";
+import { onPro } from "./plan";
 import { selectUpdateResources } from "./resources";
 
 /** Autosave writes every few seconds; edits to one update are gathered for this long into one event. */
@@ -14,7 +15,7 @@ async function enqueue(tx: Transaction, workspaceId: string, event: WebhookEvent
   const endpoints = await tx
     .select({ id: webhookEndpoints.id })
     .from(webhookEndpoints)
-    .where(and(eq(webhookEndpoints.workspaceId, workspaceId), eq(webhookEndpoints.enabled, true), sql`${event} = any(${webhookEndpoints.events})`));
+    .where(and(eq(webhookEndpoints.workspaceId, workspaceId), eq(webhookEndpoints.enabled, true), sql`${event} = any(${webhookEndpoints.events})`, onPro(sql`${workspaceId}::uuid`)));
   if (!endpoints.length) return;
   const now = Date.now();
   const payload = { type: event, timestamp: new Date(now).toISOString(), data: await data() };

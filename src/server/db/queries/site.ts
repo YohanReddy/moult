@@ -15,6 +15,7 @@ import {
   workspaces,
 } from "../schema";
 import { withWorkspace } from "../tenant";
+import { onPro } from "./plan";
 
 /**
  * Public reads. Only published updates are visible, and their content always comes from the
@@ -29,8 +30,21 @@ const tenantColumns = {
   canonicalOrigin: workspaces.canonicalOrigin,
 };
 
-/** The workspace's active custom domain, if any. */
-const activeDomain = sql<string | null>`(select d.hostname from domains d where d.workspace_id = "workspaces"."id" and d.status = 'active' order by d.activated_at limit 1)`;
+/** The workspace's active custom domain, if any and if its plan includes one. */
+const activeDomain = sql<string | null>`(select d.hostname from domains d where d.workspace_id = "workspaces"."id" and d.status = 'active' and ${onPro(sql`d.workspace_id`)} order by d.activated_at limit 1)`;
+
+/**
+ * The site behind a connected domain that is not served because the workspace's plan does not
+ * include one. Its other address keeps working.
+ */
+export async function selectPausedDomain(hostname: string) {
+  const [row] = await db
+    .select({ ...tenantColumns, customDomain: sql<null>`null` })
+    .from(domains)
+    .innerJoin(workspaces, eq(workspaces.id, domains.workspaceId))
+    .where(and(eq(domains.hostname, hostname), eq(domains.status, "active"), sql`not ${onPro(sql`"domains"."workspace_id"`)}`));
+  return row ?? null;
+}
 
 export async function selectTenant(tenantKey: string) {
   // Subdomain keys are workspace slugs (no dots). Custom domain keys are hostnames.
@@ -46,7 +60,7 @@ export async function selectTenant(tenantKey: string) {
     .select({ ...tenantColumns, customDomain: activeDomain })
     .from(domains)
     .innerJoin(workspaces, eq(workspaces.id, domains.workspaceId))
-    .where(and(eq(domains.hostname, tenantKey), eq(domains.status, "active")))
+    .where(and(eq(domains.hostname, tenantKey), eq(domains.status, "active"), onPro(sql`"domains"."workspace_id"`)))
     .limit(1);
   return row ?? null;
 }
@@ -387,6 +401,19 @@ export async function selectCategoryBySlug(workspaceId: string, slug: string) {
       .select({ id: categories.id, name: categories.name, slug: categories.slug })
       .from(categories)
       .where(and(eq(categories.workspaceId, workspaceId), eq(categories.slug, slug)));
+    return row ?? null;
+  });
+}
+
+/** An update readers can see, by its address or its id. For attributing visits: anything else is not counted. */
+export async function selectPublicUpdateRef(workspaceId: string, by: { slug: string } | { id: string }) {
+  return withWorkspace({ workspaceId }, async (tx) => {
+    const [row] = await tx
+      .select({ id: updates.id, productId: updates.productId })
+      .from(updates)
+      .innerJoin(products, eq(products.id, updates.productId))
+      .where(and(isPublic(workspaceId), "slug" in by ? eq(updates.slug, by.slug) : eq(updates.id, by.id)))
+      .limit(1);
     return row ?? null;
   });
 }

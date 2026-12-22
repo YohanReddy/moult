@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, lt, sql, type SQL } from "drizzle-orm";
 import type { Cursor } from "@/server/cursor";
 import type { Transaction } from "../client";
 import { consentRecords, products, subscribers, subscriptionPreferences } from "../schema";
 import { withWorkspace } from "../tenant";
+import { recordEvents } from "./analytics";
 import { enqueueSubscriberCreated } from "./webhook-outbox";
 import { appendAudit } from "./workspaces";
 
@@ -170,6 +171,7 @@ export async function confirmSubscriber(ctx: Ctx, id: string, issuedAt: Date, co
     if (row.unsubscribedAt && row.unsubscribedAt >= issuedAt) return "expired";
     await tx.update(subscribers).set({ status: "active", confirmedAt: new Date(), unsubscribedAt: null, trackingConsent }).where(eq(subscribers.id, id));
     await tx.insert(consentRecords).values({ workspaceId: ctx.workspaceId, subscriberId: id, ...consent });
+    await recordEvents(tx, ctx.workspaceId, [{ type: "subscribe", props: { source: consent.source === "widget" ? "widget" : "page" } }]);
     await enqueueSubscriberCreated(tx, ctx.workspaceId, id);
     return "confirmed";
   });
@@ -203,12 +205,15 @@ export async function updateSubscriptionProducts(ctx: Ctx, id: string, choice: P
 }
 
 export async function unsubscribeSubscriber(ctx: Ctx, id: string) {
-  await withWorkspace(ctx, (tx) =>
-    tx
+  await withWorkspace(ctx, async (tx) => {
+    const row = await lock(tx, ctx.workspaceId, eq(subscribers.id, id));
+    if (row?.status !== "pending" && row?.status !== "active") return;
+    await tx
       .update(subscribers)
       .set({ status: "unsubscribed", unsubscribedAt: new Date() })
-      .where(and(eq(subscribers.workspaceId, ctx.workspaceId), eq(subscribers.id, id), inArray(subscribers.status, ["pending", "active"]))),
-  );
+      .where(and(eq(subscribers.workspaceId, ctx.workspaceId), eq(subscribers.id, id)));
+    if (row.status === "active") await recordEvents(tx, ctx.workspaceId, [{ type: "unsubscribe" }]);
+  });
 }
 
 /** Stops all email to an address that bounced or complained. A complaint outranks a bounce. */

@@ -6,6 +6,8 @@ const optional = z
   .optional()
   .transform((value) => (value ? value : undefined));
 
+const MODEL_ID = /^[a-z0-9-]+\/[a-z0-9.:_-]+$/;
+
 const schema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -52,6 +54,22 @@ const schema = z
     GITHUB_APP_WEBHOOK_SECRET: optional,
     GITHUB_APP_CLIENT_ID: optional,
     GITHUB_APP_CLIENT_SECRET: optional,
+    // Dodo Payments. All three together; without them plan limits are off, which production refuses.
+    DODO_PAYMENTS_API_KEY: optional,
+    DODO_PAYMENTS_WEBHOOK_KEY: optional,
+    // The Dodo product behind the Pro plan.
+    DODO_PAYMENTS_PRODUCT_PRO: optional,
+    DODO_PAYMENTS_ENVIRONMENT: z.enum(["test_mode", "live_mode"]).default("test_mode"),
+    // Sends billing calls to a stand-in for Dodo, for end-to-end tests.
+    DODO_API_STAND_IN: optional,
+    // AI through the Vercel AI Gateway, as "provider/model". Without AI_MODEL, AI does not exist in the app.
+    AI_MODEL: optional.pipe(z.string().regex(MODEL_ID, "Use provider/model, such as anthropic/claude-sonnet-5.6").optional()),
+    // Finds similar updates. Must return 1536 numbers.
+    AI_EMBEDDING_MODEL: optional.pipe(z.string().regex(MODEL_ID, "Use provider/model, such as openai/text-embedding-3-small").optional()),
+    // Not needed on Vercel, where the gateway knows the project.
+    AI_GATEWAY_API_KEY: optional,
+    // Sends AI calls to a stand-in for the gateway, for end-to-end tests.
+    AI_GATEWAY_STAND_IN: optional,
     GITHUB_CLIENT_ID: optional,
     GITHUB_CLIENT_SECRET: optional,
     GOOGLE_CLIENT_ID: optional,
@@ -85,6 +103,16 @@ const schema = z
     const githubApp = [env.GITHUB_APP_SLUG, env.GITHUB_APP_WEBHOOK_SECRET, env.GITHUB_APP_CLIENT_ID, env.GITHUB_APP_CLIENT_SECRET];
     if (githubApp.some(Boolean) && !githubApp.every(Boolean)) {
       ctx.addIssue({ code: "custom", path: ["GITHUB_APP_SLUG"], message: "Set every GITHUB_APP_* variable, or none" });
+    }
+    const dodo = [env.DODO_PAYMENTS_API_KEY, env.DODO_PAYMENTS_WEBHOOK_KEY, env.DODO_PAYMENTS_PRODUCT_PRO];
+    if (!dodo.every(Boolean) && (env.NODE_ENV === "production" || dodo.some(Boolean))) {
+      ctx.addIssue({ code: "custom", path: ["DODO_PAYMENTS_API_KEY"], message: "DODO_PAYMENTS_API_KEY, DODO_PAYMENTS_WEBHOOK_KEY and DODO_PAYMENTS_PRODUCT_PRO are required in production, and go together elsewhere" });
+    }
+    if (env.DODO_API_STAND_IN && env.NODE_ENV === "production") {
+      ctx.addIssue({ code: "custom", path: ["DODO_API_STAND_IN"], message: "The Dodo stand-in is for tests only" });
+    }
+    if (env.AI_GATEWAY_STAND_IN && env.NODE_ENV === "production") {
+      ctx.addIssue({ code: "custom", path: ["AI_GATEWAY_STAND_IN"], message: "The AI Gateway stand-in is for tests only" });
     }
     if (env.EMAIL_TRANSPORT === "outbox" && env.NODE_ENV === "production") {
       ctx.addIssue({ code: "custom", path: ["EMAIL_TRANSPORT"], message: "The outbox transport is for development and tests only" });
