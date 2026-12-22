@@ -43,21 +43,21 @@ export async function proxy(request: NextRequest) {
   const tenantKey = tenantKeyFor(host);
   const route = tenantKey ? await routeSiteRequest({ tenantKey, host, pathname, search }) : ({ kind: "not_found", site: null } as const);
 
-  if (route.kind === "redirect") return NextResponse.redirect(route.location, 308);
+  if (route.kind === "redirect") return NextResponse.redirect(route.location, route.temporary ? 307 : 308);
   if (route.kind === "not_found") {
     const nonce = newNonce();
-    return new NextResponse(notFoundHtml(route.site, nonce), {
+    return new NextResponse(notFoundHtml(route, nonce), {
       status: 404,
       headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": siteCsp(nonce) },
     });
   }
   const url = request.nextUrl.clone();
   url.pathname = route.path;
-  return withCsp(request, (headers) => NextResponse.rewrite(url, { request: { headers } }));
+  return withCsp(request, (headers) => NextResponse.rewrite(url, { request: { headers } }), { host });
 }
 
 /** Passes a fresh nonce to rendering through the request's CSP header (how Next.js finds it) and x-nonce. */
-function withCsp(request: NextRequest, respond: (headers: Headers) => NextResponse, opts: { framedByApp?: boolean } = {}) {
+function withCsp(request: NextRequest, respond: (headers: Headers) => NextResponse, opts: { framedByApp?: boolean; host?: string } = {}) {
   const nonce = newNonce();
   const policy = siteCsp(nonce, opts);
   const headers = new Headers(request.headers);

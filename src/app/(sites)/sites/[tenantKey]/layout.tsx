@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { SiteFrame } from "@/components/site/site-frame";
+import { VisitBeacon } from "@/components/site/visit-beacon";
 import { SiteSearch } from "@/components/site/site-search";
-import { env } from "@/lib/env";
+import { siteUrl } from "@/server/site-url";
 import { loadSite } from "./data";
 
 /*
@@ -32,7 +33,10 @@ export async function generateMetadata({ params }: LayoutProps<"/sites/[tenantKe
 
 export default async function SiteLayout({ children, params }: LayoutProps<"/sites/[tenantKey]">) {
   const { tenantKey } = await params;
-  const [{ tenant, theme, images, stylesheet, href }, requestHeaders] = await Promise.all([loadSite(tenantKey), headers()]);
+  const [{ tenant, theme, images, stylesheet, badgeHref, href }, requestHeaders] = await Promise.all([loadSite(tenantKey), headers()]);
+  // Under subdirectory hosting the page's own address is the customer's proxy, so visits are
+  // reported to ours directly (see ANY_ADDRESS_ROUTES).
+  const collect = tenant.location.basePath ? siteUrl(tenant.slug, "/api/collect") : "/api/collect";
   return (
     <SiteFrame
       nonce={requestHeaders.get("x-nonce") ?? undefined}
@@ -41,10 +45,11 @@ export default async function SiteLayout({ children, params }: LayoutProps<"/sit
       theme={theme}
       images={images}
       stylesheet={stylesheet}
-      search={<SiteSearch basePath={tenant.location.basePath} />}
-      badgeHref={env.APP_URL}
+      search={<SiteSearch basePath={tenant.location.basePath} collect={collect} />}
+      badgeHref={badgeHref}
     >
       {children}
+      <VisitBeacon endpoint={collect} basePath={tenant.location.basePath} />
     </SiteFrame>
   );
 }

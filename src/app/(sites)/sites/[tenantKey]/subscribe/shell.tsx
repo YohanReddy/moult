@@ -13,6 +13,7 @@ export function SubscribeShell({ title, children }: { title: string; children: R
 const problems = {
   invalid: { title: "This link doesn’t work", text: "It may have been cut off by your mail app. Open it again from the email, or copy the whole address." },
   expired: { title: "This link has expired", text: "Subscribe again and we’ll send you a new one." },
+  full: { title: "This list is closed for now", text: "It isn’t taking new subscribers. Your address was not added." },
   gone: { title: "This address isn’t on the list", text: "It was removed, so it gets no email from us." },
   test: { title: "This is a test email", text: "In the real one, this link opens the reader’s own email settings." },
 } as const;

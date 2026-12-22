@@ -3,8 +3,10 @@
  *   <script src="https://your-workspace.moult.site/widget.js" async></script>
  *
  * It finds its changelog from its own address, draws inside a shadow root so page and widget
- * styles never touch, and only ever inserts text, never markup. No cookies and no tracking: the
- * one thing it stores is when the reader last opened it, in localStorage. Docs: /docs/widget.
+ * styles never touch, and only ever inserts text, never markup. No cookies: the one thing it stores
+ * is when the reader last opened it, in localStorage. Opening it and choosing an update are counted
+ * without identifying anyone (/docs/privacy), or not at all for readers who ask browsers for that.
+ * Docs: /docs/widget.
  */
 (() => {
   "use strict";
@@ -104,6 +106,11 @@
     } catch {}
   };
 
+  const report = (visit) => {
+    if (navigator.doNotTrack === "1" || navigator.globalPrivacyControl) return;
+    navigator.sendBeacon?.(new URL("api/collect", base), JSON.stringify(visit));
+  };
+
   const host = el("moult-widget");
   const shadow = host.attachShadow({ mode: "open" });
   if ("adoptedStyleSheets" in shadow) {
@@ -152,7 +159,7 @@
       {},
       link(
         update.url,
-        { class: "update" },
+        { class: "update", onclick: () => report({ type: "widget_click", update: update.id }) },
         el(
           "span",
           { class: "meta" },
@@ -239,11 +246,12 @@
         data.updates.length ? el("ul", {}, ...data.updates.map((update) => updateItem(update, Date.parse(update.publishedAt) > seen))) : el("p", { class: "empty" }, "Nothing published yet."),
       ),
       data.subscribe ? subscribeForm(data.subscribe) : null,
-      el("div", { class: "links" }, link(data.site.url, {}, "All updates"), link(data.site.badgeUrl, { class: "badge" }, "Published with Moult")),
+      el("div", { class: "links" }, link(data.site.url, {}, "All updates"), data.site.badgeUrl ? link(data.site.badgeUrl, { class: "badge" }, "Published with Moult") : null),
     );
     root.append(panel);
     panel.focus();
     setExpanded(true);
+    report({ type: "widget_open" });
     const newest = Math.max(0, ...data.updates.map((update) => Date.parse(update.publishedAt)));
     if (newest > seen) writeSeen(newest);
     setUnread(0);

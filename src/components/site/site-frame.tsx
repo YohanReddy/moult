@@ -37,7 +37,7 @@ function Logo({ name, images }: { name: string; images: FrameImages }) {
 
 /**
  * The public theme frame, shared by the live site and the appearance preview: theme root, header
- * with logo, links and search, the page, and a footer that always carries the Moult badge.
+ * with logo, links and search, the page, and a footer with the Moult badge.
  */
 export function SiteFrame({
   name,
@@ -56,8 +56,8 @@ export function SiteFrame({
   images: FrameImages;
   stylesheet: string;
   search?: ReactNode;
-  /** Where the Moult badge links: the Moult home page. The badge is always shown. */
-  badgeHref: string;
+  /** Where the Moult badge links: the Moult home page. Null hides the badge. */
+  badgeHref: string | null;
   /** The request's CSP nonce, so the theme stylesheet may run under the site's policy. */
   nonce?: string;
   children: ReactNode;
@@ -125,9 +125,11 @@ export function SiteFrame({
             ) : null}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <span>{theme.footerText ?? `© ${name}`}</span>
-              <a href={badgeHref} className="inline-flex items-center gap-1.5 hover:text-fg-muted">
-                Published with <span className="font-medium text-fg-muted">Moult</span>
-              </a>
+              {badgeHref ? (
+                <a href={badgeHref} className="inline-flex items-center gap-1.5 hover:text-fg-muted">
+                  Published with <span className="font-medium text-fg-muted">Moult</span>
+                </a>
+              ) : null}
             </div>
           </div>
         </footer>

@@ -2,7 +2,8 @@
 
 import { Loader2, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { sendVisit } from "@/lib/beacon";
 import { highlight, searchTerms, SEARCH_MAX_LENGTH } from "@/lib/site-search";
 
 type Result = { slug: string; title: string; snippet: string; productName: string; publishedAt: string };
@@ -32,7 +33,7 @@ function Highlighted({ text, terms }: { text: string; terms: string[] }) {
  * As-you-type search over published updates, in a native modal dialog. The input is an ARIA
  * combobox: arrow keys move through results, Enter opens one, Escape closes. "/" opens it.
  */
-export function SiteSearch({ basePath }: { basePath: string }) {
+export function SiteSearch({ basePath, collect }: { basePath: string; collect: string }) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -63,6 +64,20 @@ export function SiteSearch({ basePath }: { basePath: string }) {
   }, []);
 
   const trimmed = query.trim();
+  const reported = useRef("");
+  /** Counts a search once the reader is done typing it: after a pause, on a choice, or on closing. */
+  const report = useCallback(
+    (text: string) => {
+      if (!searchTerms(text).length || text === reported.current) return;
+      reported.current = text;
+      sendVisit(collect, { type: "search", query: text });
+    },
+    [collect],
+  );
+  useEffect(() => {
+    const timer = window.setTimeout(() => report(trimmed), 2000);
+    return () => window.clearTimeout(timer);
+  }, [trimmed, report]);
   useEffect(() => {
     if (!searchTerms(trimmed).length) return;
     const controller = new AbortController();
@@ -90,6 +105,7 @@ export function SiteSearch({ basePath }: { basePath: string }) {
   const terms = searchTerms(trimmed);
 
   const go = (result: Result) => {
+    report(trimmed);
     dialogRef.current?.close();
     router.push(href(result.slug));
   };
@@ -110,6 +126,7 @@ export function SiteSearch({ basePath }: { basePath: string }) {
       <dialog
         ref={dialogRef}
         aria-label="Search updates"
+        onClose={() => report(trimmed)}
         className="mx-auto mt-24 w-full max-w-xl rounded-lg border bg-surface p-0 text-fg shadow-lg backdrop:bg-fg/20"
         onClick={(event) => {
           // A click on the backdrop lands on the dialog element itself.
@@ -132,6 +149,8 @@ export function SiteSearch({ basePath }: { basePath: string }) {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
+              // Browsers clear a search field on Escape, before the dialog closes.
+              if (event.key === "Escape") report(trimmed);
               if (event.key === "ArrowDown" && results.length) {
                 event.preventDefault();
                 setActive((index) => (index + 1) % results.length);
