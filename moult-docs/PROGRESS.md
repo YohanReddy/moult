@@ -3,9 +3,9 @@
 Update at every milestone. Be accurate, not optimistic.
 
 ## Status
-- Current phase: Phase 3 (public infrastructure) complete, **awaiting review**. Phase 4 not started.
-- Phase 0 accepted 2026-12-18. Phase 1 accepted 2026-12-18. Phase 2 accepted 2026-12-19.
-- Last quality gate run: 2026-12-19 (Phase 3, all gates, see gate log).
+- Current phase: Phase 5 (distribution) complete. Phase 6 is next, and ends with a review stop before go-live.
+- Phase 0 accepted 2026-12-18. Phase 1 accepted 2026-12-18. Phase 2 accepted 2026-12-19. Phase 3 accepted 2026-12-22.
+- Last quality gate run: 2026-12-22 (Phase 5, all gates, see gate log).
 
 ## Completed functionality
 ### Phase 0
@@ -42,6 +42,25 @@ Update at every milestone. Be accurate, not optimistic.
 - **Redirects:** renamed update and product slugs 308 to the new address (D37).
 - **Subdirectory hosting:** origin and path setting on the Domains page; every link, asset and feed URL is generated under the path; customers forward `<path>/*` and `/_moult/*`. Guide at `/docs/guides/subdirectory` with Next.js, Vercel, Cloudflare Worker and nginx recipes (D35).
 
+### Phase 4
+- **Packages:** pnpm workspace with `packages/mdx` and `packages/cli` (D38).
+- **REST API v1:** updates (with publish, schedule, archive and the rest), products, categories, tags, collections, webhooks, and read-only subscribers. Cursor pagination, one error shape, idempotency keys, per-key rate limits. OpenAPI at `/api/v1/openapi.json`, readable at `/docs/api` (D39 to D42).
+- **API keys:** scoped, optional expiry, shown once, last used, revoke. Owners and admins only.
+- **Webhooks:** signed deliveries with retries over about a day, delivery log, redeliver, test event, secret rotation, automatic turn-off with an email, private addresses refused (D43, D44).
+- **Import and export:** zip round trip with a dry run, a report per file, and skip or replace (D45).
+- **CLI:** `validate`, `preview`, `publish` (`--dry-run`, `--draft`), `updates list|publish|unpublish`, with GitHub Actions and generic CI docs (D47).
+- **GitHub:** releases and merged pull requests become drafts, with the source shown in the editor (D46).
+- **Dashboard:** a Developers section with tabs for API keys, Webhooks, GitHub, and Import and export. The audit log names API keys and GitHub as actors.
+
+### Phase 5
+- **Subscribing:** a form on the feed, under every update, on `/subscribe` and in the widget, with product choice. Double opt-in, consent records, rate limits, honeypot, no hint whether an address is known (D48).
+- **Leaving:** one-click unsubscribe from the mail app, an unsubscribe page, and a preference page. No login.
+- **Email publishing:** sender details and an "email on publish" setting, a per-update switch with the audience count, a test email to yourself, and a confirmation before emailing. Sends resume after a failure without sending twice (D49, D50).
+- **Delivery events:** Resend webhook with signature check; bounces and complaints stop further email. Optional open and click tracking for people who agreed (D51).
+- **Dashboard:** Subscribers page for owners and admins with search, filters, CSV export and removal, and a Sent emails tab with numbers per update.
+- **Widget:** `widget.js` with an unread count, the latest updates and a subscribe form; public `widget.json`; docs at `/docs/widget` (D52).
+- **Webhooks:** `subscriber.created` is now sent and offered.
+
 ## Current implementation
 - Updates have a working copy and a published revision. Public routes read only the published revision. Edits to a live update stay private until "Publish changes" (checked by hand and in `tenancy.test.ts`).
 - Development email goes to `.data/outbox/` as JSON (D21). Verification and invitation links are read from there.
@@ -51,16 +70,28 @@ Update at every milestone. Be accurate, not optimistic.
 - Locally, `DOMAINS_DRIVER=local` accepts `*.localhost` custom domains and treats their ownership record as present, so the whole domain flow runs without DNS. Production requires `DOMAINS_DRIVER=vercel` with a token and project id.
 
 ## Outstanding work
-1. Review of Phase 3.
-2. A real custom domain run (`docs/domain-manual-test.md`) once a Vercel project and a test domain exist.
-3. Phase 4 per `prompts/phase-4.md` after acceptance.
+1. Phase 6 per `prompts/phase-6.md`.
+2. Before the CLI docs are true for customers: publish `@moult/cli` to npm. The docs say `npx @moult/cli`, and the package is still private.
+3. A real GitHub App, an Upstash database and an Inngest account, then a run against each.
+4. A Resend account with a verified sending domain (and a second one with tracking on, if tracking is wanted), its webhook pointed at `/api/webhooks/resend`, then a real send to Gmail and Outlook inboxes to check rendering, one-click unsubscribe and spam placement.
+5. A real custom domain run (`docs/domain-manual-test.md`) once a Vercel project and a test domain exist.
 
 ## Architectural decisions
 - D17 host routing and the `/sites` folder, D18 auth configuration, D19 request-time 404s in Proxy, D20 local Postgres, D21 dev email outbox, D22 content model and MDX module, D23 Phase 1 dependencies (`docs/decisions.md`).
 - D24 workflow and permissions, D25 scheduling with Inngest, D26 uploads, D27 search, D28 cross-workspace integrity, D29 palette, D30 time zones, D31 collections scope (`docs/decisions.md`).
 - D32 themes, contrast, custom CSS and CSP, D33 public search and site features, D34 host cache TTL in Proxy, D35 subdirectory hosting, D36 custom domains, D37 redirects and other Phase 3 choices (`docs/decisions.md`).
+- D38 packages, D39 REST API, D40 keys and idempotency, D41 OpenAPI, D42 rate limiting, D43 webhooks, D44 outgoing requests and secrets, D45 import and export, D46 GitHub, D47 CLI (`docs/decisions.md`).
+- D48 subscribing, D49 sending, D50 email rendering, D51 delivery events and tracking, D52 widget (`docs/decisions.md`).
 
 ## Known limitations
+- The GitHub integration is tested with recorded payloads and a stubbed GitHub. It has not run against a real GitHub App.
+- The Upstash limiter has not run against a real database. Tests and development use the in-memory driver.
+- Inngest jobs refused to run locally until Phase 4 (D43). Playwright now calls the real job endpoint for the webhook sweep, but no job has run on the Inngest dev server or Inngest Cloud.
+- No email has gone through the real Resend API, and no real delivery event has been received. Sending is tested against the dev outbox and a stand-in that follows Resend's documented idempotency rules; events are signed by the tests.
+- Emails were checked in Chromium only, not in real mail apps.
+- Update emails go out when an Inngest job runs, like webhooks and scheduled updates.
+- SCOPE lists a cover image on updates as built. It was never built (DEFERRED.md).
+- The CLI does not upload local images. Files need full https image addresses; zip import handles images.
 - OAuth (GitHub, Google) is wired but untested against the real providers: no client ids exist yet.
 - Product, category, tags, version and release date are not versioned: changing them on a published update applies to the live page at once, and with review on an editor can change them without approval (D24, DEFERRED.md).
 - The Inngest functions are covered through the services they call (`publishing.test.ts`) and the dev sweep; they have not been run against the Inngest dev server or Inngest Cloud on this machine.
@@ -87,3 +118,5 @@ Update at every milestone. Be accurate, not optimistic.
 | 2026-12-18 | Phase 1 | pass | pass | 79/79 pass (MDX corpus, tokens, cross-tenant) | 25/25 pass (Phase 0 + Phase 1 signup-to-live flow) | 0 serious/critical on sign-up, onboarding, updates, editor, settings, site feed, site update, at 1440 and 390 | feed and update page, 3 runs each, mobile profile: Performance 99–100, Accessibility 100, SEO 100, Best Practices 100 | Grep gate pass (`pnpm gate:grep`). Screenshots in `screenshots/phase-1/` reviewed |
 | 2026-12-18 | Phase 2 | pass | pass | 370/370 pass (adds workflow table and role matrix, publishing services: bulk on 100 items, product delete rules, scheduler idempotency and reschedule, public visibility, taxonomy counts) | 35/35 pass (adds the review-to-schedule flow with two people, keyboard list and reorder, collections, audit) | 0 serious/critical on settings, updates list, editor review states, history, schedule dialog, categories, collections, products, tags, audit, not-found, at 1440 and 390 (dialogs at 1440) | feed and update page, 3 runs each, mobile profile: Performance 99–100, Accessibility 100, SEO 100, Best Practices 96 (favicon 404) | Grep gate pass. Screenshots in `screenshots/phase-2/` reviewed |
 | 2026-12-19 | Phase 3 | pass | pass | 456/456 pass (adds contrast, CSS sanitizer and XSS, theme schema and stylesheet, hostname rules, domain flow with stubbed DNS and Vercel, site visibility in search, RSS, sitemap, OG and related, redirects, subdirectory, CSP) | 41/41 pass (adds appearance preview then live, search, slug redirect, custom domain via the local driver, subdirectory through a local reverse proxy, CSP header with no violations) | 0 serious/critical on appearance, domains (pending, active, subdirectory), customized feed and update, search, subdirectory site, at 1440 and 390 | default theme and a customized theme (dark, custom accent, Inter, header and footer links, socials, custom CSS), feed and update page, 3 runs each, mobile profile: Performance 100, Accessibility 100, SEO 100, Best Practices 100 | Grep gate pass. Production build checked: assets and fonts under `/_moult/_next/static`, no CSP violations, preview redirects signed-out visitors. Screenshots in `screenshots/phase-3/` reviewed |
+| 2026-12-22 | Phase 4 | pass | pass | 726/726 pass, 77 not applicable (API contract, scope and cross-tenant tests per operation, documented examples, webhooks, SSRF, import and export, CLI bundle over HTTP, GitHub) | 48/48 pass (adds key to CLI publish to signed webhook, export and import, GitHub release to draft, audit, docs) | 0 serious/critical on all Developers screens, the editor with a source, the audit log and five docs pages, at 1440 and 390 | default theme feed and update page, 3 runs each, mobile profile: Performance 99–100, Accessibility 100, SEO 100 | Grep gate pass. Screenshots in `screenshots/phase-4/` reviewed |
+| 2026-12-22 | Phase 5 | pass | pass | 755/755 pass, 77 not applicable (adds signed links, consent, sending 230 people exactly once through crashes, lost answers, refusals and parallel runners, delivery events, suppression, subscriber dashboard, isolation) | 58/58 pass (adds subscribe to unsubscribe with and without JavaScript, abuse limits, bounce, CSV export, the widget on another origin) | 0 serious/critical on the subscribe, confirm, unsubscribe and preference pages, both emails, subscribers, sent emails, settings, editor, publish confirmation, widget and its docs, at 1440 and 390 (publish confirmation at 1440) | default theme feed, update page and `/subscribe` with the form showing, 3 runs each, mobile profile: Performance 99–100, Accessibility 100, SEO 100 | Grep gate pass. Screenshots in `screenshots/phase-5/` reviewed |

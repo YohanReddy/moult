@@ -17,8 +17,8 @@ Anything listed here has no route, no nav item, no UI, and no marketing mention.
 | Locale routing and multi-language public sites | Translation produces text only in v1 | Update model has no locale assumptions to undo |
 | Blog on the marketing site | No content yet | Marketing route group |
 | Turnstile on forms | Honeypot and rate limits first, add if abuse appears | Ratelimit interface |
-| More MDX components (Tabs, Video, Steps) and GFM tables | Each needs a renderer, a visual-editor node and round-trip fixtures; Callout proves the path | Allowlist and fixed component map in `src/lib/mdx` and `mdx-content.tsx` |
-| Shared rate limiter (Upstash) on auth routes and public search | No Upstash database yet. Better Auth's per-instance limiter covers auth (D18); subscribe and the API (Phases 4 and 5) need it first | `src/server/ratelimit` named in CLAUDE.md |
+| More MDX components (Tabs, Video, Steps) and GFM tables | Each needs a renderer, a visual-editor node and round-trip fixtures; Callout proves the path | Allowlist and fixed component map in `packages/mdx` and `mdx-content.tsx` |
+| Shared rate limiter on auth routes and public search | The limiter and its Upstash driver exist and guard the API and webhooks (D42). Better Auth still counts per instance (D18), and public search is unlimited. No Upstash database exists yet | `src/server/ratelimit` policies |
 | Account settings (name, password change, delete account) | Not needed to reach a live changelog | Better Auth endpoints exist |
 | Breadcrumbs in the app shell | The dashboard is two levels deep; a back link and the sidebar cover it. Revisit when nested routes appear | AppShell `nav` and `active` props |
 | S3-compatible (R2) storage driver | No bucket or credentials exist yet; the local driver covers development and tests (D26) | Storage interface with presigned uploads, content-hashed keys |
@@ -27,4 +27,9 @@ Anything listed here has no route, no nav item, no UI, and no marketing mention.
 | Dashboard favicon | Public sites have per-workspace icons; the app needs a brand mark first | Metadata in the app layout |
 | More than one custom domain per workspace, and apex plus www pairs | One canonical domain covers launch; Phase 6 gates domains by plan | `domains` table with a global unique host |
 | Tag-invalidated host cache in Proxy | Proxy cannot see Server Action tag invalidation; a 30-second TTL covers it (D34) | Host lookup in `site-routing.ts` behind one function |
-
+| Publishing `@moult/cli` to npm | Needs an npm organization and the owner's approval. Do it before go-live, because the docs use `npx @moult/cli` | `pnpm cli:build` produces the package's single file |
+| Registering the production GitHub App | Needs a GitHub account that owns it. Until its settings exist, the GitHub tab says it is not set up | Settings listed at `/docs/github` |
+| Local images in the CLI, and image upload through the API | Zip import covers moving images; the API has no upload endpoint yet | `storeImage` in the uploads service |
+| Cover image on updates | Listed as built in SCOPE, but no phase prompt before Phase 5 asked for the field and it does not exist. Emails show the images in the content instead | Upload pipeline; one column and one place each in the editor, site, email and API |
+| Choosing per update whether to email, through the API and CLI | The workspace setting and the 7-day release date rule cover pipelines (D49) | `updates.email_subscribers` |
+| Widget analytics | Comes with analytics in Phase 6 | Widget and its data endpoint |

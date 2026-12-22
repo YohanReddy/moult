@@ -157,3 +157,82 @@ The phase prompt asked for host-to-tenant resolution "cached with tags, invalida
 - The grep gate matches whole words, so words like "Mastodon" no longer trip it.
 - e2e: sign-up retries after Better Auth's per-address limit, because parallel workers share one address.
 
+
+## D38. Workspace packages (Phase 4)
+- pnpm workspace with two packages: `packages/mdx` (`@moult/mdx`: parsing, validation, the Tiptap conversion, front matter files, Markdown conversion, slugs) and `packages/cli` (`@moult/cli`). The app stays at the repository root: moving it would touch every path for no gain.
+- `@moult/mdx` is source-only (`transpilePackages`), with no build step. The app, the importer and the CLI validate with the same code, so a file the CLI accepts is one the server accepts.
+- Dependency `yaml` (in `packages/mdx`): front matter needs a real YAML parser and a writer that keeps key order. Dependency `fflate`: streaming zip reading and writing without native code.
+
+## D39. REST API (Phase 4)
+- One catch-all route (`/api/v1/[...path]`) over a registry of operations (`src/server/api/operations.ts`). The handler does authentication, limits, parsing, idempotency and errors once; an operation is a contract plus a call to the service the dashboard uses.
+- Services take an **actor**: a user id or an API key. A key acts with admin rights cut down to its scopes (`src/lib/scopes.ts` maps each permission to one scope). Members, settings and keys have no scope, so no key can touch them. Audit rows record the key.
+- Changing what the public sees needs `updates:publish`, whatever the operation is called: that includes archiving, trashing or editing the metadata of a live update.
+- Errors are `{ error: { code, message, field?, issues?, requestId } }`. Lists use opaque cursors.
+
+## D40. API keys and idempotency (Phase 4)
+- `moult_live_` plus 32 random bytes. The database holds the SHA-256 hash and a short prefix. A fast hash is right here: the key is random, not a password. Shown once; optional expiry; revoking works on the next request.
+- `Idempotency-Key` on creates and status changes stores the response for 24 hours per key. Reuse with a different body is refused. Creating a webhook is excluded, because its response holds a secret that must not be stored readable.
+
+## D41. OpenAPI from the Zod contracts (Phase 4)
+Zod 4's own `z.toJSONSchema` builds the document, so there is no extra dependency and nothing to keep in step by hand. `/docs/api` renders from the same document, and `api.test.ts` runs every documented example against the real handler.
+
+## D42. Rate limiting (Phase 4)
+Dependencies `@upstash/ratelimit` and `@upstash/redis`, behind `src/server/ratelimit` (120 API requests a minute per key; failed authentication is limited per address). Production refuses the in-memory driver at boot. The adapter has not run against a real Upstash database.
+
+## D43. Webhook delivery (Phase 4)
+- The deliveries table is both outbox and log. A row is written in the same transaction as the change, so an event is never lost or sent for a change that rolled back. An Inngest job sends it, and a sweep every 5 minutes sends whatever a lost job left behind. Attempts are claimed with a 60-second lease, so two runners never send the same attempt.
+- Eight attempts: at once, then after 5 s, 5 min, 30 min, 2 h, 5 h, 8 h and 8 h. An endpoint is turned off when a delivery runs out of attempts and it has been failing for 20 hours or more, or at once on `410 Gone`. Owners and admins get an email.
+- `update.updated` waits 60 seconds and is merged, because the editor autosaves.
+- Signatures follow Standard Webhooks. After a rotation both secrets sign for 24 hours.
+- `subscriber.created` was in the contract from the start, and is offered since people can subscribe (Phase 5).
+- Found in Phase 4: the Inngest SDK defaults to production mode and refused every local job. `src/server/jobs/client.ts` now sets `isDev` outside production.
+
+## D44. Outgoing requests and stored secrets (Phase 4)
+- Webhook requests go to https only, never to private, loopback, link-local or metadata addresses. The check runs on the address the socket connects to, so DNS cannot change between check and use. Redirects are not followed, and time and response size are capped. `WEBHOOKS_ALLOW_PRIVATE` lifts this for development and is refused in production.
+- Signing secrets must be readable to sign, so they are encrypted (AES-256-GCM, `ENCRYPTION_KEY`) rather than hashed.
+
+## D45. Import and export (Phase 4)
+- A zip of `.mdx` files with front matter, a manifest and the images they use. Exporting, importing and exporting again gives the same bytes.
+- Import always shows a dry run. Each file passes the same validation as the editor, and one bad file never blocks the others. Zip bombs and path tricks are refused.
+- Imports send no webhook events: bringing in a hundred old updates is not a hundred announcements.
+
+## D46. GitHub integration (Phase 4)
+- GitHub's docs warn that the `installation_id` in the setup URL can be faked. So Moult links an installation only after the person signs in to GitHub and GitHub confirms they can reach it. Only repositories that person can read can be followed.
+- Payloads carry everything a draft needs, so Moult has no use for the app's private key and does not ask for it. The user token is used once and not stored. No GitHub SDK.
+- Events are verified with `X-Hub-Signature-256`, deduplicated by delivery id, and again by release or pull request. They only ever create drafts.
+- Disconnecting removes the link in Moult. Uninstalling the app is done on GitHub, and the dialog says so.
+
+## D47. CLI (Phase 4)
+- One bundled file, built with `esbuild` (development dependency; `@tailwindcss/cli` builds the preview's stylesheet). The preview renders the real site components with the default theme.
+- `publish` checks every file before sending any, sends only differences, and never takes anything down. It follows no redirects and uses plain http only for localhost, so a key cannot leak that way.
+
+## D48. Subscribing (Phase 5)
+- Nobody can subscribe until the workspace has a sender name, a reply-to address and a postal address. The `email_settings` row exists only then, so "email works" is one check.
+- Double opt-in. The form answers before it looks anything up (`after()`), so neither the answer nor its timing tells whether an address is known. Someone already subscribed gets an email saying so.
+- Links are signed tokens holding ids, never an address, and are bound to one workspace and one purpose. Confirmation links last 7 days; requests nobody confirms are then deleted. Unsubscribe links never expire. An old confirmation link cannot undo a later unsubscribe.
+- Opening a link changes nothing, because mail scanners open links. Confirming and unsubscribing take a button, or the one-click POST from RFC 8058. Link pages show a masked address, because emails get forwarded.
+- The consent record holds the exact text shown and its version, the page or widget it came from, a keyed hash of the network address, and the privacy policy address with the date it was set.
+- Limits: 10 requests per 10 minutes per network address, 3 an hour per mailbox and site, plus a honeypot. Forms work without JavaScript.
+- Subscribers are visible to owners and admins only. Removing one deletes everything about them, including a bounce or complaint; the dialog says so.
+
+## D49. Sending an update by email (Phase 5)
+- The recipient list is written in the transaction that publishes, one row per person. There is one send per update for good: publishing again emails nobody twice, and only carries on a send that was stopped when the update was taken down.
+- Batches of 100 are claimed in the database first. The batch id is Resend's idempotency key, so a batch whose outcome is unknown is repeated with the same key and cannot go out twice. Resend forgets keys after 24 hours, so after 23 hours such a batch is marked failed instead of repeated: missing one email is better than sending it twice.
+- When Resend refuses a batch because of one address, every address in it becomes a batch of its own, with its own key.
+- The email is rendered once from the published revision and stored. Copies differ only in the link token.
+- Updates with a release date more than 7 days ago are not emailed unless someone turns it on for that update. This keeps imports and backfills quiet. The API and CLI follow the workspace setting; they have no per-update choice yet.
+- Publishing from the editor asks for confirmation when it will email someone, with the number of people.
+
+## D50. Email rendering (Phase 5)
+Dependency `@react-email/render` only: React Email's renderer and plain-text converter. The `react-email` package brings a development server and bundler, and `@react-email/components` is deprecated, so the few elements we need are ours, with inline styles. The content is built from the validated MDX tree; there is no path for raw HTML.
+
+## D51. Delivery events and tracking (Phase 5)
+- Resend's webhook is verified (Svix signature, 5-minute tolerance). Emails carry the workspace and recipient ids as tags, so an event finds its row without a lookup by address. Applying an event twice changes nothing.
+- Permanent bounces, complaints and Resend's own suppressions stop all further email to that address. A temporary bounce marks that one email as failed.
+- Resend switches open and click tracking per domain, not per email. So tracked email goes out from a second sending domain (`EMAIL_FROM_TRACKED`), and only to people whose consent text mentioned tracking. Everyone else gets untracked email. Without that variable the setting is not shown.
+- Production with Resend refuses to start without `RESEND_WEBHOOK_SECRET`: bounces and complaints would otherwise never stop further email.
+
+## D52. In-app widget (Phase 5)
+- `public/widget.js` is one hand-written file with no build step or dependencies. It finds its site from its own address, draws in a shadow root with a constructable stylesheet (so it works under a policy that refuses inline styles), and inserts text only, never markup.
+- `/widget.js`, `/widget.json`, `/subscribe/submit` and `/unsubscribe` answer on every address a site has had, without the redirect to the canonical one. Browsers refuse redirects on these cross-site requests, and mail apps do not follow them.
+- The panel is a non-modal dialog: focus moves in and back, Escape and a click outside close it. It stores one date in `localStorage` and sets no cookies.
