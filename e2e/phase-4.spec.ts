@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import postgres from "postgres";
-import { capture as captureAt, PORT, settle, signUp, siteOriginFor } from "./helpers";
+import { capture as captureAt, PORT, settle, signUp, siteOriginFor, upgrade } from "./helpers";
 
 /*
  * Phase 4 developer platform, end to end and through the real server: an owner creates an API key,
@@ -85,6 +85,8 @@ test("an owner creates an API key, shown once", async () => {
   await expect(page.getByText("Available.")).toBeVisible();
   await page.getByRole("button", { name: "Create workspace" }).click();
   await expect(page).toHaveURL(new RegExp(`/app/${slug}/updates$`));
+  // What this phase built is part of Pro.
+  await upgrade(page, slug);
 
   await page.getByRole("link", { name: "Developers" }).click();
   await expect(page).toHaveURL(new RegExp(`${developers("keys")}$`));

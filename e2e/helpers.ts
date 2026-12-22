@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import { readdir, readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 const outbox = path.join(process.cwd(), ".data/outbox");
@@ -67,4 +68,21 @@ export async function signUp(page: Page, name: string, email: string, password: 
   }
   await page.goto(await emailLink(email, /(http:\/\/\S+verify-email\S+)/));
   await expect(page).toHaveURL(/\/app\/new$/);
+}
+
+/** Buys Pro the way an owner does: billing page, checkout at the stand-in for Dodo, and back. */
+export async function upgrade(page: Page, slug: string) {
+  await page.goto(`/app/${slug}/settings/billing`);
+  await page.getByRole("button", { name: "Upgrade to Pro" }).click();
+  await page.getByRole("button", { name: "Pay now" }).click();
+  await expect(page.getByText("You’re on Pro.")).toBeVisible({ timeout: 30_000 });
+}
+
+/** Runs a scheduled job now, the way Inngest would. */
+export async function runJob(page: Page, id: string) {
+  const event = { name: "inngest/scheduled.timer", data: {} };
+  const response = await page.request.post(`/api/inngest?fnId=moult-${id}&stepId=step`, {
+    data: { version: 1, event, events: [event], steps: {}, ctx: { run_id: randomUUID(), attempt: 0, disable_immediate_execution: false, use_api: false, stack: { stack: [], current: 0 } } },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
 }

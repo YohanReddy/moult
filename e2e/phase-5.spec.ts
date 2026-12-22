@@ -1,10 +1,10 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { capture as captureAt, emailLink, expectAccessible, PORT, settle, signUp, siteOriginFor } from "./helpers";
+import { capture as captureAt, emailLink, expectAccessible, PORT, runJob, settle, signUp, siteOriginFor, upgrade } from "./helpers";
 
 /*
  * Phase 5 distribution, end to end and through the real server: readers subscribe with a double
@@ -45,14 +45,6 @@ const byte = () => Math.floor(Math.random() * 256);
 /** Every call comes from its own network address, so rate limits meet only the tests about them, also across reruns. */
 const from = (address = `10.${byte()}.${byte()}.${byte()}`) => ({ "x-forwarded-for": address, "x-real-ip": address });
 const submit = (data: object, headers = from()) => page.request.post(`${site}/subscribe/submit`, { data, headers });
-
-async function runJob(id: string) {
-  const event = { name: "inngest/scheduled.timer", data: {} };
-  const response = await page.request.post(`/api/inngest?fnId=moult-${id}&stepId=step`, {
-    data: { version: 1, event, events: [event], steps: {}, ctx: { run_id: randomUUID(), attempt: 0, disable_immediate_execution: false, use_api: false, stack: { stack: [], current: 0 } } },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-}
 
 /** Subscribes through the endpoint and confirms on the page. */
 async function join(address: string) {
@@ -107,6 +99,8 @@ test("nobody can subscribe until the sender details are filled in", async () => 
   await expect(page.getByText("Available.")).toBeVisible();
   await page.getByRole("button", { name: "Create workspace" }).click();
   await expect(page).toHaveURL(new RegExp(`/app/${slug}/updates$`));
+  // What this phase built is part of Pro.
+  await upgrade(page, slug);
 
   expect((await visitor.goto(`${site}/subscribe`))?.status()).toBe(404);
   expect((await submit({ email: reader("early") })).status()).toBe(404);
@@ -202,8 +196,8 @@ test("publishing emails the subscribers, once each", async () => {
   await page.screenshot({ path: `${outDir}/publish-confirm.png` });
   await page.getByRole("button", { name: "Publish and email" }).click();
   await expect(page.getByText("Update published")).toBeVisible();
-  await runJob("continue-email-sends");
-  await runJob("continue-email-sends");
+  await runJob(page, "continue-email-sends");
+  await runJob(page, "continue-email-sends");
 
   for (const name of ["ann", "bob", "cat", "dan"]) {
     const mails = (await mailTo(reader(name))).filter((mail) => mail.subject === "Saved views");
@@ -294,7 +288,7 @@ test("a bounce stops later email, and the dashboard shows it", async () => {
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await page.getByRole("button", { name: "Publish and email" }).click();
   await expect(page.getByText("Update published")).toBeVisible();
-  await runJob("continue-email-sends");
+  await runJob(page, "continue-email-sends");
   const got = async (name: string) => (await mailTo(reader(name))).some((entry) => entry.subject === "Keyboard shortcuts");
   expect([await got("ann"), await got("bob"), await got("cat"), await got("dan")]).toEqual([false, false, false, true]);
 

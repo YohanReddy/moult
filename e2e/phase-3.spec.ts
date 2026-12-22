@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import type { Server } from "node:http";
-import { capture as captureAt, expectAccessible, PORT, settle, signUp, siteOriginFor } from "./helpers";
+import { capture as captureAt, expectAccessible, PORT, settle, signUp, siteOriginFor, upgrade } from "./helpers";
 import { startCustomerSite } from "./subdirectory-proxy";
 
 /*
@@ -73,6 +73,8 @@ test("an owner publishes two updates", async () => {
   await expect(page.getByText("Available.")).toBeVisible();
   await page.getByRole("button", { name: "Create workspace" }).click();
   await expect(page).toHaveURL(new RegExp(`/app/${slug}/updates$`));
+  // What this phase built is part of Pro.
+  await upgrade(page, slug);
 
   await publish("Offline mode", ["Projects open without a connection and sync when you are back.", "## How sync works", "Changes merge by field, newest first."]);
   await publish("Faster exports", ["Exports of large projects finish in half the time."]);
