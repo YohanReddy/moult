@@ -12,7 +12,7 @@ module.exports = {
     collect: {
       startServerCommand: `pnpm start --port ${port}`,
       startServerReadyPattern: "Ready in",
-      url: [`${site}/`, `${site}/deploy-windows`],
+      url: [`${site}/`, `${site}/deploy-windows`, `${site}/subscribe`],
       numberOfRuns: 3,
       settings: { chromeFlags: "--headless=new" },
     },

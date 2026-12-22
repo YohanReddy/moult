@@ -10,9 +10,13 @@ export BETTER_AUTH_URL="http://localhost:${PORT}"
 export SITES_DOMAIN="localhost:${PORT}"
 export EMAIL_TRANSPORT=resend
 export RESEND_API_KEY=unused-public-pages-send-no-email
+export RESEND_WEBHOOK_SECRET=unused-public-pages-receive-no-events
 export INNGEST_EVENT_KEY=unused-public-pages-send-no-events
 export INNGEST_SIGNING_KEY=signkey-prod-unused-public-pages-send-no-events
 # Public pages never add domains; the build only needs a valid domains driver.
 export DOMAINS_DRIVER=vercel VERCEL_API_TOKEN=unused-public-pages-add-no-domains VERCEL_PROJECT_ID=unused
+# Public pages count no API requests and read no stored secrets; the build only needs valid settings.
+export RATELIMIT_DRIVER=upstash UPSTASH_REDIS_REST_URL=https://unused.invalid UPSTASH_REDIS_REST_TOKEN=unused
+export ENCRYPTION_KEY="${ENCRYPTION_KEY:-unused-public-pages-read-no-stored-secrets}"
 pnpm build
 pnpm exec lhci autorun "$@"
