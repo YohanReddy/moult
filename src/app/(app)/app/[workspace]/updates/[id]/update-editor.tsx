@@ -5,7 +5,7 @@ import { ArrowLeft, Check, CircleAlert, Eye, History, LoaderCircle, MessageSquar
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { SimilarUpdates } from "@/components/ai/similar-updates";
 import { SuggestionDialog, useSuggestion, type SuggestionTask } from "@/components/ai/suggestion";
@@ -20,6 +20,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Field, FieldError, FieldHint, Input, Label, Textarea } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SELECTION_EDITS, type SelectionEdit, type Suggestion } from "@/lib/ai";
+import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/format";
 import { parseMdx, stringifyMdx, type MdxIssue } from "@moult/mdx";
 import { mdastToTiptap, tiptapToMdast } from "@moult/mdx/tiptap";
@@ -70,6 +71,20 @@ type Details = {
 };
 
 const NONE = "none";
+
+/** Detail controls read as plain values until they are hovered or focused. */
+const quiet = "border-transparent bg-transparent px-2 hover:border-transparent hover:bg-subtle disabled:bg-transparent disabled:text-fg-muted";
+
+function Property({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2">
+      <Label htmlFor={id} className="flex min-h-8 w-24 shrink-0 items-center font-normal text-fg-muted">
+        {label}
+      </Label>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
 
 type Snapshot = { title: string; summary: string; contentMdx: string };
 
@@ -185,6 +200,7 @@ export function UpdateEditor({
   // Changes only with a save, unlike the save state.
   const [savedAt, setSavedAt] = useState(update.updatedAt);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [details, setDetails] = useState<Details>({
     productId: update.productId,
     categoryId: update.categoryId,
@@ -523,7 +539,7 @@ export function UpdateEditor({
   const slugError = saveState.kind === "error" && saveState.field === "slug" ? saveState.message : null;
 
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="flex flex-col lg:min-h-dvh">
       <div className="sticky top-12 z-20 flex h-12 items-center gap-2 border-b bg-canvas px-3 sm:px-4 lg:top-0">
         <Link href={`/app/${workspaceSlug}/updates`} className={buttonClasses({ variant: "ghost", size: "sm" })}>
           <ArrowLeft aria-hidden /> <span className="hidden sm:inline">Updates</span>
@@ -612,48 +628,12 @@ export function UpdateEditor({
         </div>
       ) : null}
 
-      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:items-start lg:py-8">
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <label htmlFor={fieldId("title")} className="sr-only">
-            Title
-          </label>
-          <textarea
-            id={fieldId("title")}
-            rows={1}
-            value={title}
-            readOnly={!canEdit}
-            maxLength={160}
-            onChange={(event) => {
-              const value = event.target.value.replace(/\n/g, " ");
-              setTitle(value);
-              fieldsRef.current.title = value;
-              if (slugFollowsTitle && slugify(value)) {
-                setSlug(slugify(value));
-                fieldsRef.current.slug = slugify(value);
-              }
-              markDirty();
-            }}
-            placeholder="Untitled update"
-            className="field-sizing-content resize-none bg-transparent text-2xl font-semibold tracking-tight text-fg outline-none placeholder:text-fg-faint"
-          />
-
-          {permissions.ai && (update.status === "draft" || update.status === "in_review") ? <SimilarUpdates workspaceSlug={workspaceSlug} updateId={update.id} savedAt={savedAt} /> : null}
-
-          <div className="overflow-hidden rounded-lg border bg-surface">
-            <div className="flex items-center justify-between gap-2 border-b px-3 py-1.5">
-              <div role="group" aria-label="Editor mode" className="inline-flex gap-0.5 rounded-md bg-muted p-0.5">
-                {(["visual", "source"] as const).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={mode === value}
-                    onClick={() => switchMode(value)}
-                    className="h-7 rounded-sm px-2.5 text-sm font-medium text-fg-muted transition-colors hover:text-fg aria-pressed:bg-surface aria-pressed:text-fg aria-pressed:ring-1 aria-pressed:ring-border"
-                  >
-                    {value === "visual" ? "Visual" : "MDX"}
-                  </button>
-                ))}
-              </div>
+      <div className="flex flex-1 flex-col lg:flex-row">
+        <div className="flex min-w-0 flex-1 flex-col bg-surface">
+          <div className="z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-surface px-3 py-1.5 sm:px-4 lg:sticky lg:top-12">
+            <div ref={setToolbarSlot} hidden={mode !== "visual"} className="min-w-0" />
+            {mode === "source" ? <span className="text-xs text-fg-subtle">Changes validate as you type</span> : null}
+            <div className="ml-auto flex items-center gap-2">
               {permissions.ai ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -669,195 +649,237 @@ export function UpdateEditor({
                     ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
-              ) : (
-                <span className="text-xs text-fg-subtle">{mode === "visual" ? "Markdown shortcuts work as you type" : "Changes validate as you type"}</span>
-              )}
-            </div>
-            <div hidden={mode !== "visual"}>
-              <VisualEditor
-                initialContent={initialDoc}
-                editable={canEdit}
-                onChange={onVisualChange}
-                onReady={onEditorReady}
-                uploadImage={uploadContentImage}
-                onEditSelection={permissions.ai ? onEditSelection : undefined}
-              />
-            </div>
-            {mode === "source" ? <SourceEditor value={source} onChange={onSourceChange} issues={issues} readOnly={!canEdit} /> : null}
-            {issues.length > 0 ? (
-              <div role="alert" className="flex flex-col gap-1 border-t bg-danger-subtle px-4 py-3 text-sm text-danger-subtle-fg">
-                <p className="font-medium">Not saved until fixed:</p>
-                <ul className="flex list-disc flex-col gap-0.5 pl-5">
-                  {issues.map((issue, index) => (
-                    <li key={index}>
-                      {issue.line ? `Line ${issue.line}: ` : null}
-                      {issue.message}
-                    </li>
-                  ))}
-                </ul>
+              ) : null}
+              <div role="group" aria-label="Editor mode" className="inline-flex gap-0.5 rounded-md bg-muted p-0.5">
+                {(["visual", "source"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={mode === value}
+                    onClick={() => switchMode(value)}
+                    className="h-7 rounded-sm px-2.5 text-sm font-medium text-fg-muted transition-colors hover:text-fg aria-pressed:bg-surface aria-pressed:text-fg aria-pressed:ring-1 aria-pressed:ring-border"
+                  >
+                    {value === "visual" ? "Visual" : "MDX"}
+                  </button>
+                ))}
               </div>
-            ) : null}
+            </div>
           </div>
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pt-8 sm:px-8 lg:pt-10">
+            <label htmlFor={fieldId("title")} className="sr-only">
+              Title
+            </label>
+            <textarea
+              id={fieldId("title")}
+              rows={1}
+              value={title}
+              readOnly={!canEdit}
+              maxLength={160}
+              onChange={(event) => {
+                const value = event.target.value.replace(/\n/g, " ");
+                setTitle(value);
+                fieldsRef.current.title = value;
+                if (slugFollowsTitle && slugify(value)) {
+                  setSlug(slugify(value));
+                  fieldsRef.current.slug = slugify(value);
+                }
+                markDirty();
+              }}
+              placeholder="Untitled update"
+              className="field-sizing-content resize-none bg-transparent text-2xl font-semibold tracking-tight text-fg outline-none placeholder:text-fg-faint"
+            />
+
+            {permissions.ai && (update.status === "draft" || update.status === "in_review") ? <SimilarUpdates workspaceSlug={workspaceSlug} updateId={update.id} savedAt={savedAt} /> : null}
+          </div>
+
+          <div hidden={mode !== "visual"}>
+            <VisualEditor
+              initialContent={initialDoc}
+              editable={canEdit}
+              toolbarSlot={toolbarSlot}
+              className="mx-auto max-w-3xl"
+              onChange={onVisualChange}
+              onReady={onEditorReady}
+              uploadImage={uploadContentImage}
+              onEditSelection={permissions.ai ? onEditSelection : undefined}
+            />
+          </div>
+          {mode === "source" ? (
+            <div className="mt-6 border-t">
+              <SourceEditor value={source} onChange={onSourceChange} issues={issues} readOnly={!canEdit} />
+            </div>
+          ) : null}
+          {issues.length > 0 ? (
+            <div role="alert" className="flex flex-col gap-1 border-t bg-danger-subtle px-4 py-3 text-sm text-danger-subtle-fg">
+              <p className="font-medium">Not saved until fixed:</p>
+              <ul className="flex list-disc flex-col gap-0.5 pl-5">
+                {issues.map((issue, index) => (
+                  <li key={index}>
+                    {issue.line ? `Line ${issue.line}: ` : null}
+                    {issue.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
 
-        <aside className="flex flex-col gap-5 rounded-lg border bg-surface p-4 lg:sticky lg:top-16 lg:w-80 lg:shrink-0">
-          <h2 className="text-sm font-semibold">Details</h2>
-          <Field>
-            <Label htmlFor={fieldId("product")}>Product</Label>
-            <Select value={details.productId} onValueChange={(value) => setDetail("productId", value)} disabled={!canEdit}>
-              <SelectTrigger id={fieldId("product")}>
-                <SelectValue>{products.find((product) => product.id === details.productId)?.name}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {products.map((product) => (
-                  <SelectItem key={product.id} value={product.id}>
-                    {product.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <Label htmlFor={fieldId("category")}>Category</Label>
-            <Select value={details.categoryId ?? NONE} onValueChange={(value) => setDetail("categoryId", value === NONE ? null : value)} disabled={!canEdit}>
-              <SelectTrigger id={fieldId("category")}>
-                <SelectValue>{selectedCategory ? <CategoryLabel name={selectedCategory.name} color={selectedCategory.color} /> : "No category"}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>No category</SelectItem>
-                {categories.map((category) => (
-                  <SelectItem key={category.id} value={category.id}>
-                    <CategoryLabel name={category.name} color={category.color} />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <Label htmlFor={fieldId("tags")}>Tags</Label>
-            <TagInput
-              id={fieldId("tags")}
-              value={details.tags}
-              onChange={(tags) => setDetail("tags", tags)}
-              suggestions={tagSuggestions}
-              disabled={!canEdit}
-              describedBy={fieldId("tags-hint")}
-            />
-            <FieldHint id={fieldId("tags-hint")}>Press Enter or comma to add. Up to 20.</FieldHint>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field>
-              <Label htmlFor={fieldId("version")}>Version</Label>
-              <Input
-                id={fieldId("version")}
-                value={details.version}
-                maxLength={40}
-                readOnly={!canEdit}
-                placeholder="2.4.0"
-                className="font-mono text-sm"
-                onChange={(event) => setDetail("version", event.target.value)}
-              />
-            </Field>
-            <Field>
-              <Label htmlFor={fieldId("release-date")}>Release date</Label>
-              <Input
-                id={fieldId("release-date")}
-                type="date"
-                value={details.releaseDate}
-                readOnly={!canEdit}
-                onChange={(event) => setDetail("releaseDate", event.target.value)}
-              />
-            </Field>
-          </div>
-          <Field>
-            <Label htmlFor={fieldId("author")}>Author</Label>
-            <Select value={details.authorId ?? NONE} onValueChange={(value) => setDetail("authorId", value === NONE ? null : value)} disabled={!canEdit}>
-              <SelectTrigger id={fieldId("author")}>
-                <SelectValue>{authors.find((author) => author.id === details.authorId)?.name ?? "No author"}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>No author</SelectItem>
-                {authors.map((author) => (
-                  <SelectItem key={author.id} value={author.id}>
-                    {author.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <Label htmlFor={fieldId("slug")}>Address</Label>
-            <Input
-              id={fieldId("slug")}
-              value={slug}
-              readOnly={!canEdit}
-              spellCheck={false}
-              autoCapitalize="off"
-              aria-invalid={slugError ? true : undefined}
-              aria-describedby={fieldId("slug-hint")}
-              onChange={(event) => {
-                const value = event.target.value.toLowerCase();
-                setSlugFollowsTitle(false);
-                setSlug(value);
-                fieldsRef.current.slug = value;
-                markDirty();
-              }}
-              className="font-mono text-sm"
-            />
-            {slugError ? (
-              <FieldError id={fieldId("slug-hint")}>{slugError}</FieldError>
-            ) : (
-              <FieldHint id={fieldId("slug-hint")}>
-                <span className="break-all">
-                  {siteUrl.replace(/^https?:\/\//, "")}/{slug}
-                </span>
-                {isPublished ? ". Changing it breaks links people already shared." : null}
-              </FieldHint>
-            )}
-          </Field>
-          <Field>
-            <Label htmlFor={fieldId("summary")}>Summary</Label>
-            <Textarea
-              id={fieldId("summary")}
-              rows={3}
-              maxLength={400}
-              value={summary}
-              readOnly={!canEdit}
-              aria-describedby={fieldId("summary-hint")}
-              onChange={(event) => {
-                setSummary(event.target.value);
-                fieldsRef.current.summary = event.target.value;
-                markDirty();
-              }}
-            />
-            <FieldHint id={fieldId("summary-hint")}>Shown in search results and link previews.</FieldHint>
-          </Field>
-          <EmailPanel workspaceSlug={workspaceSlug} updateId={update.id} email={email} live={isPublished} canEdit={canEdit} canManageSettings={canManageSettings} beforeTest={canEdit ? flush : async () => {}} />
-          <StatsPanel stats={stats} live={isPublished} />
-          <dl className="flex flex-col gap-3 border-t pt-4 text-sm">
-            <div className="flex justify-between gap-3">
-              <dt className="text-fg-muted">First published</dt>
-              <dd className="tabular-nums">{update.publishedAt ? formatDate(update.publishedAt) : "Not yet"}</dd>
+        <aside className="border-t lg:w-80 lg:shrink-0 lg:border-t-0 lg:border-l">
+          <div className="flex flex-col gap-5 p-4 lg:sticky lg:top-12">
+            <h2 className="text-sm font-semibold">Details</h2>
+            <div className="flex flex-col gap-1">
+              <Property id={fieldId("product")} label="Product">
+                <Select value={details.productId} onValueChange={(value) => setDetail("productId", value)} disabled={!canEdit}>
+                  <SelectTrigger id={fieldId("product")} className={quiet}>
+                    <SelectValue>{products.find((product) => product.id === details.productId)?.name}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {products.map((product) => (
+                      <SelectItem key={product.id} value={product.id}>
+                        {product.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Property>
+              <Property id={fieldId("category")} label="Category">
+                <Select value={details.categoryId ?? NONE} onValueChange={(value) => setDetail("categoryId", value === NONE ? null : value)} disabled={!canEdit}>
+                  <SelectTrigger id={fieldId("category")} className={quiet}>
+                    <SelectValue>{selectedCategory ? <CategoryLabel name={selectedCategory.name} color={selectedCategory.color} /> : "No category"}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>No category</SelectItem>
+                    {categories.map((category) => (
+                      <SelectItem key={category.id} value={category.id}>
+                        <CategoryLabel name={category.name} color={category.color} />
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Property>
+              <Property id={fieldId("tags")} label="Tags">
+                <TagInput
+                  id={fieldId("tags")}
+                  value={details.tags}
+                  onChange={(tags) => setDetail("tags", tags)}
+                  suggestions={tagSuggestions}
+                  disabled={!canEdit}
+                  className={quiet}
+                  describedBy={fieldId("tags-hint")}
+                />
+                <FieldHint id={fieldId("tags-hint")} className="sr-only">Press Enter or comma to add. Up to 20.</FieldHint>
+              </Property>
+              <Property id={fieldId("version")} label="Version">
+                <Input
+                  id={fieldId("version")}
+                  value={details.version}
+                  maxLength={40}
+                  readOnly={!canEdit}
+                  placeholder="Add a version"
+                  className={cn(quiet, "font-mono")}
+                  onChange={(event) => setDetail("version", event.target.value)}
+                />
+              </Property>
+              <Property id={fieldId("release-date")} label="Release date">
+                <Input
+                  id={fieldId("release-date")}
+                  type="date"
+                  className={quiet}
+                  value={details.releaseDate}
+                  readOnly={!canEdit}
+                  onChange={(event) => setDetail("releaseDate", event.target.value)}
+                />
+              </Property>
+              <Property id={fieldId("author")} label="Author">
+                <Select value={details.authorId ?? NONE} onValueChange={(value) => setDetail("authorId", value === NONE ? null : value)} disabled={!canEdit}>
+                  <SelectTrigger id={fieldId("author")} className={quiet}>
+                    <SelectValue>{authors.find((author) => author.id === details.authorId)?.name ?? "No author"}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>No author</SelectItem>
+                    {authors.map((author) => (
+                      <SelectItem key={author.id} value={author.id}>
+                        {author.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Property>
             </div>
-            {update.source ? (
+            <Field>
+              <Label htmlFor={fieldId("slug")}>Address</Label>
+              <Input
+                id={fieldId("slug")}
+                value={slug}
+                readOnly={!canEdit}
+                spellCheck={false}
+                autoCapitalize="off"
+                aria-invalid={slugError ? true : undefined}
+                aria-describedby={fieldId("slug-hint")}
+                onChange={(event) => {
+                  const value = event.target.value.toLowerCase();
+                  setSlugFollowsTitle(false);
+                  setSlug(value);
+                  fieldsRef.current.slug = value;
+                  markDirty();
+                }}
+                className="font-mono text-sm"
+              />
+              {slugError ? (
+                <FieldError id={fieldId("slug-hint")}>{slugError}</FieldError>
+              ) : (
+                <FieldHint id={fieldId("slug-hint")}>
+                  <span className="break-all">
+                    {siteUrl.replace(/^https?:\/\//, "")}/{slug}
+                  </span>
+                  {isPublished ? ". Changing it breaks links people already shared." : null}
+                </FieldHint>
+              )}
+            </Field>
+            <Field>
+              <Label htmlFor={fieldId("summary")}>Summary</Label>
+              <Textarea
+                id={fieldId("summary")}
+                rows={3}
+                maxLength={400}
+                value={summary}
+                readOnly={!canEdit}
+                aria-describedby={fieldId("summary-hint")}
+                onChange={(event) => {
+                  setSummary(event.target.value);
+                  fieldsRef.current.summary = event.target.value;
+                  markDirty();
+                }}
+              />
+              <FieldHint id={fieldId("summary-hint")}>Shown in search results and link previews.</FieldHint>
+            </Field>
+            <EmailPanel workspaceSlug={workspaceSlug} updateId={update.id} email={email} live={isPublished} canEdit={canEdit} canManageSettings={canManageSettings} beforeTest={canEdit ? flush : async () => {}} />
+            <StatsPanel stats={stats} live={isPublished} />
+            <dl className="flex flex-col gap-3 border-t pt-4 text-sm">
               <div className="flex justify-between gap-3">
-                <dt className="shrink-0 text-fg-muted">Drafted from</dt>
-                <dd className="flex min-w-0 flex-col items-end text-right">
-                  <a href={update.source.url} target="_blank" rel="noreferrer" className="break-words text-accent-text hover:underline">
-                    {update.source.kind === "github_release" ? "Release" : "Pull request"} {update.source.reference}
-                  </a>
-                  <span className="text-xs break-all text-fg-subtle">{update.source.repository}</span>
-                  {update.source.commitSha ? <span className="font-mono text-xs text-fg-subtle">{update.source.commitSha.slice(0, 7)}</span> : null}
-                </dd>
+                <dt className="text-fg-muted">First published</dt>
+                <dd className="tabular-nums">{update.publishedAt ? formatDate(update.publishedAt) : "Not yet"}</dd>
               </div>
-            ) : null}
-            {requireReview ? (
-              <div className="flex justify-between gap-3">
-                <dt className="text-fg-muted">Review</dt>
-                <dd>Required before publishing</dd>
-              </div>
-            ) : null}
-          </dl>
+              {update.source ? (
+                <div className="flex justify-between gap-3">
+                  <dt className="shrink-0 text-fg-muted">Drafted from</dt>
+                  <dd className="flex min-w-0 flex-col items-end text-right">
+                    <a href={update.source.url} target="_blank" rel="noreferrer" className="break-words text-accent-text hover:underline">
+                      {update.source.kind === "github_release" ? "Release" : "Pull request"} {update.source.reference}
+                    </a>
+                    <span className="text-xs break-all text-fg-subtle">{update.source.repository}</span>
+                    {update.source.commitSha ? <span className="font-mono text-xs text-fg-subtle">{update.source.commitSha.slice(0, 7)}</span> : null}
+                  </dd>
+                </div>
+              ) : null}
+              {requireReview ? (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-fg-muted">Review</dt>
+                  <dd>Required before publishing</dd>
+                </div>
+              ) : null}
+            </dl>
+          </div>
         </aside>
       </div>
 

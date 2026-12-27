@@ -80,6 +80,9 @@ Weights: 400 body, 500 for labels, buttons and table titles, 600 for page titles
 
 - 4px grid (Tailwind `--spacing: 0.25rem`). Common steps: 4, 8, 12, 16, 24, 32, 48.
 - Control heights: 28 (`sm`), 32 (`md`, default), 36 (`lg`). Icon buttons are square at the same heights.
+- Sidebar: four labeled groups (Content, Audience, Site, Workspace), 28px rows. Only the nav scrolls on short screens.
+- List screens: title and primary action, then one row with the views on the left and search, filter and sort on the right. Active filters show as removable chips below it.
+- Editor: full height and flat. The writing surface (`surface`, 768px column with its padding) sits beside a 320px details panel (`canvas`) with a hairline between them. Details are one line each, label left and value right, with no border until hover or focus.
 - Dashboard: 240px sidebar, content max 1120px, 24px page padding (16px under 640px).
 - Public site: header and feed max 64rem; prose column 42rem.
 
@@ -122,13 +125,14 @@ All primitives live in `src/components/ui`, built on Radix primitives (behavior 
 | Toast | Sonner, themed to tokens, bottom-right desktop, top-center mobile. |
 | Skeleton | `muted` blocks with pulse. Skeletons match the final layout. |
 | EmptyState | Icon, one-line title, one sentence, one primary action. Bordered dashed only when it marks a drop zone. |
+| Popover | Small floating forms such as the list filters. Announced as a dialog, so it needs an `aria-label`. |
 | Tabs | Underline style for page sections, segmented style for filters. |
 | Tooltip | Dark-on-light inverted (`fg` background), 12px, 400ms delay. Used for icon-only buttons and truncated text, never for essential information. |
 | Kbd | Mono 11px on `subtle`, used in menus and hints. |
 
 ## Reference screens
 
-- `/dev/reference/updates`: dashboard updates list (app shell, sidebar, workspace switcher, filters, bulk selection, table, mobile list).
+- `/dev/reference/updates`: the Phase 0 updates list, kept as a record; the real list follows the layout above since D62 (app shell, sidebar, workspace switcher, filters, bulk selection, table, mobile list).
 - `/dev/reference/site` and `/dev/reference/site/[slug]`: public default theme feed and update page.
 
 Screenshots at 1440 and 390 widths, light and dark: `moult-docs/screenshots/phase-0/`, produced by `pnpm screenshots`.

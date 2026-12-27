@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import {
   CommandDialog,
@@ -63,6 +63,14 @@ const icons = {
   developers: Code,
   settings: Settings,
 } as const;
+
+/** Sidebar order. A group with nothing in it for this role is left out. */
+const groups: { label: string; keys: (keyof typeof icons)[] }[] = [
+  { label: "Content", keys: ["updates", "collections", "products", "categories", "tags"] },
+  { label: "Audience", keys: ["subscribers", "analytics"] },
+  { label: "Site", keys: ["appearance", "domains"] },
+  { label: "Workspace", keys: ["developers", "audit", "settings"] },
+];
 
 export type ShellNavItem = { key: keyof typeof icons; label: string; href: string };
 
@@ -137,15 +145,22 @@ function WorkspaceSwitcher({ workspace, workspaces }: Pick<AppShellProps, "works
 
 function SidebarContent({
   onSearch,
+  close,
   ...props
-}: Omit<AppShellProps, "children"> & { onSearch: () => void }) {
+}: Omit<AppShellProps, "children"> & { onSearch: () => void; close?: ReactNode }) {
   const { workspace, workspaces, user, nav, site, signOut } = props;
   const pathname = usePathname();
+  const id = useId();
   const active = props.active ?? nav.find((item) => pathname.startsWith(item.href))?.key;
   const [signingOut, startSignOut] = useTransition();
   return (
     <div className="flex h-full flex-col gap-4 p-3">
-      <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} />
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} />
+        </div>
+        {close}
+      </div>
       <button
         type="button"
         onClick={onSearch}
@@ -155,26 +170,41 @@ function SidebarContent({
         <span className="flex-1 text-left">Search</span>
         <Kbd>⌘K</Kbd>
       </button>
-      <nav aria-label="Main" className="flex flex-col gap-0.5">
-        {nav.map(({ label, key, href }) => {
-          const Icon = icons[key];
+      <nav aria-label="Main" className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-1">
+        {groups.map((group) => {
+          const items = group.keys.flatMap((key) => nav.filter((item) => item.key === key));
+          if (!items.length) return null;
+          const headingId = `${id}-${group.label}`;
           return (
-            <Link
-              key={key}
-              href={href}
-              aria-current={active === key ? "page" : undefined}
-              className={cn(
-                "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm font-medium text-fg-muted transition-colors hover:bg-subtle hover:text-fg",
-                "aria-[current=page]:bg-muted aria-[current=page]:text-fg",
-              )}
-            >
-              <Icon className="size-4 shrink-0" aria-hidden />
-              {label}
-            </Link>
+            <div key={group.label} className="flex flex-col gap-0.5">
+              <p id={headingId} className="px-2 pb-1 text-xs font-medium text-fg-subtle">
+                {group.label}
+              </p>
+              <ul aria-labelledby={headingId} className="flex flex-col gap-0.5">
+                {items.map(({ label, key, href }) => {
+                  const Icon = icons[key];
+                  return (
+                    <li key={key}>
+                      <Link
+                        href={href}
+                        aria-current={active === key ? "page" : undefined}
+                        className={cn(
+                          "flex h-7 items-center gap-2.5 rounded-md px-2 text-sm font-medium text-fg-muted transition-colors hover:bg-subtle hover:text-fg",
+                          "aria-[current=page]:bg-muted aria-[current=page]:text-fg",
+                        )}
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden />
+                        {label}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           );
         })}
       </nav>
-      <div className="mt-auto flex flex-col gap-0.5">
+      <div className="flex flex-col gap-0.5">
         <a
           href={site.href}
           target="_blank"
@@ -257,13 +287,15 @@ export function AppShell({ children, ...props }: AppShellProps) {
                 className="fixed inset-y-0 left-0 z-50 w-72 max-w-full border-r bg-canvas animate-sheet-in focus:outline-none"
               >
                 <DialogPrimitive.Title className="sr-only">Navigation</DialogPrimitive.Title>
-                <DialogPrimitive.Close
-                  className={buttonClasses({ variant: "ghost", size: "icon-sm", className: "absolute top-3.5 right-3" })}
-                  aria-label="Close navigation"
-                >
-                  <X aria-hidden />
-                </DialogPrimitive.Close>
-                <SidebarContent {...props} onSearch={openSearch} />
+                <SidebarContent
+                  {...props}
+                  onSearch={openSearch}
+                  close={
+                    <DialogPrimitive.Close className={buttonClasses({ variant: "ghost", size: "icon" })} aria-label="Close navigation">
+                      <X aria-hidden />
+                    </DialogPrimitive.Close>
+                  }
+                />
               </DialogPrimitive.Content>
             </DialogPrimitive.Portal>
           </DialogPrimitive.Root>

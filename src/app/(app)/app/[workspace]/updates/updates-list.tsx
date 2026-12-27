@@ -2,12 +2,13 @@
 
 import {
   Archive,
-  ArrowDownNarrowWide,
+  ArrowDownWideNarrow,
   ArrowUpNarrowWide,
   ChevronRight,
   FilePlus2,
   FileText,
   FolderInput,
+  ListFilter,
   Plus,
   Search,
   Sparkles,
@@ -32,11 +33,15 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input, Label } from "@/components/ui/field";
 import { Kbd } from "@/components/ui/kbd";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/format";
@@ -90,6 +95,8 @@ const SORTS = [
 ] as const;
 
 const ANY = "any";
+/** Tags shown beside a title in the table; the rest are counted. */
+const TAGS_SHOWN = 2;
 const FILTER_KEYS = ["product", "category", "tag", "author", "from", "to", "q"] as const;
 
 function isTyping(target: EventTarget | null) {
@@ -124,19 +131,24 @@ function FilterSelect({
   anyLabel: string;
 }) {
   return (
-    <Select value={value ?? ANY} onValueChange={(next) => onChange(next === ANY ? undefined : next)}>
-      <SelectTrigger aria-label={label} className="h-8 w-full text-sm sm:w-36">
-        <SelectValue>{options.find((option) => option.id === value)?.name ?? anyLabel}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={ANY}>{anyLabel}</SelectItem>
-        {options.map((option) => (
-          <SelectItem key={option.id} value={option.id}>
-            {option.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <div className="flex items-center gap-3">
+      <span aria-hidden className="w-20 shrink-0 text-sm text-fg-muted">
+        {label}
+      </span>
+      <Select value={value ?? ANY} onValueChange={(next) => onChange(next === ANY ? undefined : next)}>
+        <SelectTrigger aria-label={label}>
+          <SelectValue>{options.find((option) => option.id === value)?.name ?? anyLabel}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ANY}>{anyLabel}</SelectItem>
+          {options.map((option) => (
+            <SelectItem key={option.id} value={option.id}>
+              {option.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 
@@ -331,10 +343,7 @@ export function UpdatesList({
 
   const header = (
     <div className="flex items-center justify-between gap-4">
-      <div className="flex flex-col gap-0.5">
-        <h1 className="text-lg font-semibold tracking-tight">Updates</h1>
-        <p className="text-sm text-fg-muted">Write, review and publish what your product ships.</p>
-      </div>
+      <h1 className="text-lg font-semibold tracking-tight">Updates</h1>
       {canEdit && counts.all + counts.trash > 0 ? <NewUpdateButton workspaceSlug={workspaceSlug} /> : null}
     </div>
   );
@@ -357,79 +366,139 @@ export function UpdatesList({
 
   const sortLabel = SORTS.find((item) => item.value === (query.sort ?? "updated"))?.label ?? "Last edited";
   const dir = query.dir === "asc" ? "asc" : "desc";
+  const directions = query.sort === "title" ? { desc: "Z to A", asc: "A to Z" } : { desc: "Newest first", asc: "Oldest first" };
 
-  const filters = (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <div className="relative min-w-0 flex-1 sm:max-w-sm">
-          <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-fg-subtle" aria-hidden />
-          <Input
-            ref={searchRef}
-            type="search"
-            aria-label="Search title, summary and content"
-            placeholder="Search updates"
-            className="h-8 pr-8 pl-8"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          {search ? null : <Kbd className="pointer-events-none absolute top-1.5 right-2 hidden sm:inline-flex">/</Kbd>}
-        </div>
-        <div className="ml-auto flex items-center gap-1">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm">
-                <span className="hidden sm:inline">Sort:</span> {sortLabel}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {SORTS.map((item) => (
-                <DropdownMenuItem key={item.value} onSelect={() => navigate({ sort: item.value === "updated" ? undefined : item.value })}>
-                  {item.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={dir === "asc" ? "Sorted ascending. Sort descending" : "Sorted descending. Sort ascending"}
-            onClick={() => navigate({ dir: dir === "asc" ? undefined : "asc" })}
-          >
-            {dir === "asc" ? <ArrowUpNarrowWide aria-hidden /> : <ArrowDownNarrowWide aria-hidden />}
-          </Button>
-        </div>
+  const nameOf = (options: Option[], id: string) => options.find((option) => option.id === id)?.name ?? "Unknown";
+  const chips: { label: string; clear: Query }[] = [
+    ...(query.product ? [{ label: `Product: ${nameOf(allProducts, query.product)}`, clear: { product: undefined } }] : []),
+    ...(query.category ? [{ label: `Category: ${nameOf(categories, query.category)}`, clear: { category: undefined } }] : []),
+    ...(query.tag ? [{ label: `Tag: ${nameOf(tags, query.tag)}`, clear: { tag: undefined } }] : []),
+    ...(query.author ? [{ label: `Author: ${nameOf(authors, query.author)}`, clear: { author: undefined } }] : []),
+    ...(query.from ? [{ label: `From ${formatDate(query.from)}`, clear: { from: undefined } }] : []),
+    ...(query.to ? [{ label: `To ${formatDate(query.to)}`, clear: { to: undefined } }] : []),
+  ];
+
+  const statusNav = (
+    <nav aria-label="Status" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      <ul className="flex min-w-max gap-0.5">
+        {VIEWS.map((item) => (
+          <li key={item.value}>
+            <Link
+              href={hrefWith({ view: item.value === "all" ? undefined : item.value })}
+              aria-current={item.value === view ? "page" : undefined}
+              scroll={false}
+              className={cn(
+                "flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium whitespace-nowrap text-fg-muted transition-colors hover:bg-subtle hover:text-fg",
+                "focus-visible:-outline-offset-2 aria-[current=page]:bg-muted aria-[current=page]:text-fg",
+              )}
+            >
+              {item.label}
+              <span className="font-normal text-fg-muted tabular-nums">{counts[item.value]}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+
+  const controls = (
+    <div className="flex min-w-0 flex-1 items-center gap-2 lg:justify-end">
+      <div className="relative min-w-0 flex-1 lg:max-w-56">
+        <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-fg-subtle" aria-hidden />
+        <Input
+          ref={searchRef}
+          type="search"
+          aria-label="Search title, summary and content"
+          placeholder="Search updates"
+          className="pr-8 pl-8"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        {search ? null : <Kbd className="pointer-events-none absolute top-1.5 right-2 hidden sm:inline-flex">/</Kbd>}
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-        <FilterSelect label="Product" anyLabel="All products" value={query.product} options={allProducts} onChange={(product) => navigate({ product })} />
-        <FilterSelect label="Category" anyLabel="All categories" value={query.category} options={categories} onChange={(category) => navigate({ category })} />
-        <FilterSelect label="Tag" anyLabel="All tags" value={query.tag} options={tags} onChange={(tag) => navigate({ tag })} />
-        <FilterSelect label="Author" anyLabel="All authors" value={query.author} options={authors} onChange={(author) => navigate({ author })} />
-        <div className="col-span-2 flex items-center gap-2">
-          <Label htmlFor="filter-from" className="text-xs text-fg-muted">
-            From
-          </Label>
-          <Input id="filter-from" type="date" className="h-8 min-w-0 flex-1 text-sm sm:w-36 sm:flex-none" value={query.from ?? ""} max={query.to} onChange={(event) => navigate({ from: event.target.value || undefined })} />
-          <Label htmlFor="filter-to" className="text-xs text-fg-muted">
-            To
-          </Label>
-          <Input id="filter-to" type="date" className="h-8 min-w-0 flex-1 text-sm sm:w-36 sm:flex-none" value={query.to ?? ""} min={query.from} onChange={(event) => navigate({ to: event.target.value || undefined })} />
-        </div>
-        {filtered ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="col-span-2 justify-self-start"
-            onClick={() => {
-              setSearch("");
-              navigate(Object.fromEntries(FILTER_KEYS.map((key) => [key, undefined])));
-            }}
-          >
-            <X aria-hidden /> Clear filters
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button aria-label={chips.length ? `Filter, ${chips.length} active` : "Filter"}>
+            <ListFilter aria-hidden />
+            <span className="hidden sm:inline">Filter</span>
+            {chips.length ? <span className="tabular-nums text-accent-text">{chips.length}</span> : null}
           </Button>
-        ) : null}
-      </div>
+        </PopoverTrigger>
+        <PopoverContent aria-label="Filter updates" className="flex flex-col gap-2">
+          <FilterSelect label="Product" anyLabel="All products" value={query.product} options={allProducts} onChange={(product) => navigate({ product })} />
+          <FilterSelect label="Category" anyLabel="All categories" value={query.category} options={categories} onChange={(category) => navigate({ category })} />
+          <FilterSelect label="Tag" anyLabel="All tags" value={query.tag} options={tags} onChange={(tag) => navigate({ tag })} />
+          <FilterSelect label="Author" anyLabel="All authors" value={query.author} options={authors} onChange={(author) => navigate({ author })} />
+          <div className="flex items-center gap-3">
+            <Label htmlFor="filter-from" className="w-20 shrink-0 font-normal text-fg-muted">
+              From
+            </Label>
+            <Input id="filter-from" type="date" value={query.from ?? ""} max={query.to} onChange={(event) => navigate({ from: event.target.value || undefined })} />
+          </div>
+          <div className="flex items-center gap-3">
+            <Label htmlFor="filter-to" className="w-20 shrink-0 font-normal text-fg-muted">
+              To
+            </Label>
+            <Input id="filter-to" type="date" value={query.to ?? ""} min={query.from} onChange={(event) => navigate({ to: event.target.value || undefined })} />
+          </div>
+        </PopoverContent>
+      </Popover>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button aria-label={`Sort: ${sortLabel}, ${directions[dir]}`}>
+            {dir === "asc" ? <ArrowUpNarrowWide aria-hidden /> : <ArrowDownWideNarrow aria-hidden />}
+            <span className="hidden sm:inline">{sortLabel}</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={query.sort ?? "updated"} onValueChange={(sort) => navigate({ sort: sort === "updated" ? undefined : sort })}>
+            {SORTS.map((item) => (
+              <DropdownMenuRadioItem key={item.value} value={item.value}>
+                {item.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuRadioGroup value={dir} onValueChange={(next) => navigate({ dir: next === "asc" ? "asc" : undefined })}>
+            {(["desc", "asc"] as const).map((value) => (
+              <DropdownMenuRadioItem key={value} value={value}>
+                {directions[value]}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
+
+  const activeFilters = filtered ? (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {chips.map((chip) => (
+        <span key={chip.label} className="inline-flex h-7 items-center gap-1 rounded-md border bg-surface pr-1 pl-2.5 text-xs text-fg-muted">
+          {chip.label}
+          <button
+            type="button"
+            aria-label={`Remove filter ${chip.label}`}
+            onClick={() => navigate(chip.clear)}
+            className="grid size-6 place-items-center rounded-sm text-fg-subtle hover:bg-subtle hover:text-fg"
+          >
+            <X className="size-3.5" aria-hidden />
+          </button>
+        </span>
+      ))}
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          setSearch("");
+          navigate(Object.fromEntries(FILTER_KEYS.map((key) => [key, undefined])));
+        }}
+      >
+        Clear filters
+      </Button>
+    </div>
+  ) : null;
 
   const writeDigest = () =>
     ai.open({
@@ -598,6 +667,9 @@ export function UpdatesList({
                 <th scope="col" className="px-3 py-2 font-medium">
                   Product
                 </th>
+                <th scope="col" className="hidden px-3 py-2 font-medium xl:table-cell">
+                  Category
+                </th>
                 <th scope="col" className="px-3 py-2 font-medium">
                   Status
                 </th>
@@ -621,27 +693,45 @@ export function UpdatesList({
                   )}
                 >
                   {canEdit ? (
-                    <td className="py-2.5 pl-3">
+                    <td className="pl-3">
                       <Checkbox aria-label={`Select ${row.title}`} checked={selected.has(row.id)} onCheckedChange={(value) => toggle(row.id, value === true)} />
                     </td>
                   ) : null}
-                  <td className="max-w-md px-3 py-2.5">
-                    <Link
-                      href={rowHref(row)}
-                      data-row-index={index}
-                      onFocus={() => setActive(index)}
-                      className="block truncate font-medium outline-none hover:underline focus-visible:underline"
-                    >
-                      {row.title}
-                    </Link>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-fg-muted empty:hidden">{meta(row)}</div>
+                  <td className="h-11 w-full max-w-0 px-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Link
+                        href={rowHref(row)}
+                        data-row-index={index}
+                        onFocus={() => setActive(index)}
+                        className="truncate font-medium outline-none hover:underline focus-visible:underline"
+                      >
+                        {row.title}
+                      </Link>
+                      {row.version ? <span className="shrink-0 font-mono text-xs text-fg-subtle">{row.version}</span> : null}
+                      {row.tags.length ? (
+                        <span className="hidden shrink-0 items-center gap-1 text-xs text-fg-muted xl:flex">
+                          {row.tags.slice(0, TAGS_SHOWN).map((tag) => (
+                            <span key={tag} className="rounded-xs bg-muted px-1">
+                              {tag}
+                            </span>
+                          ))}
+                          {row.tags.length > TAGS_SHOWN ? (
+                            <span title={row.tags.slice(TAGS_SHOWN).join(", ")}>
+                              +{row.tags.length - TAGS_SHOWN}
+                              <span className="sr-only"> more: {row.tags.slice(TAGS_SHOWN).join(", ")}</span>
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : null}
+                    </div>
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-fg-muted">{row.productName}</td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 whitespace-nowrap text-fg-muted">{row.productName}</td>
+                  <td className="hidden px-3 whitespace-nowrap text-fg-muted xl:table-cell">{row.categoryName ?? "None"}</td>
+                  <td className="px-3">
                     <StatusBadge status={row.status} hasUnpublishedChanges={row.hasUnpublishedChanges} trashed={row.trashed} />
                   </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-fg-muted">{row.authorName ?? "No author"}</td>
-                  <td className="px-3 py-2.5 text-right whitespace-nowrap text-fg-muted tabular-nums">
+                  <td className="px-3 whitespace-nowrap text-fg-muted">{row.authorName ?? "No author"}</td>
+                  <td className="px-3 text-right whitespace-nowrap text-fg-muted tabular-nums">
                     {row.status === "scheduled" ? "For " : ""}
                     {formatDate(row.date)}
                   </td>
@@ -701,30 +791,11 @@ export function UpdatesList({
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6 lg:py-8">
       {header}
-      <nav aria-label="Status" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-        <ul className="flex min-w-max gap-1 border-b">
-          {VIEWS.map((item) => {
-            const current = item.value === view;
-            return (
-              <li key={item.value}>
-                <Link
-                  href={hrefWith({ view: item.value === "all" ? undefined : item.value })}
-                  aria-current={current ? "page" : undefined}
-                  scroll={false}
-                  className={cn(
-                    "-mb-px flex items-center gap-1.5 border-b-2 px-2.5 pt-1 pb-2 text-sm whitespace-nowrap transition-colors",
-                    current ? "border-fg font-medium text-fg" : "border-transparent text-fg-muted hover:text-fg",
-                  )}
-                >
-                  {item.label}
-                  <span className="text-xs text-fg-subtle tabular-nums">{counts[item.value]}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
-      {filters}
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+        {statusNav}
+        {controls}
+      </div>
+      {activeFilters}
       {bulkBar}
       <SuggestionDialog ai={ai} />
       <div className={cn("flex flex-col gap-4 transition-opacity", navigating && "opacity-60")} aria-busy={navigating}>

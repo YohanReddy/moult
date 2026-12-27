@@ -275,3 +275,10 @@ Dependency `ai` (AI SDK 7). Models are set by env as `provider/model` and reache
 - The search reads every row of the workspace. An approximate index would be slower to build than it saves at this size, and filters badly by workspace.
 - The distance limit, 0.3, is a guess to be tuned with a real model.
 - pgvector's Homebrew package supports Postgres 18 and 19 only, so local Postgres moved from 17 to 18. 19.0 was too new to count on at a host. Docker uses `pgvector/pgvector:pg18`. The extension needs a superuser, so the init script turns it on; the migration does so where it may.
+
+## D62. Dashboard layout refresh (2026-12-27)
+Three directions were mocked up and the grouped sidebar was chosen over a list with a preview pane and over top navigation. It fixes the long menu, the two filter rows and the tall details form, and changes no colors, fonts or routes.
+- The sidebar has four groups: Content, Audience, Site, Workspace. The order lives in `app-shell.tsx`; a group with nothing for a role is left out.
+- Filters sit behind one button, and each active filter shows as a removable chip, so nothing filters the list unseen.
+- The editor's formatting buttons render through a portal into the bar the page owns. The mode switch can then share that row while the title stays above the content, and the memoized editor does not re-render.
+- Detail fields look like plain text until hovered or focused. Address and summary keep their borders because they have hints and errors.

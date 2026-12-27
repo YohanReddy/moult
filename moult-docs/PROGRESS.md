@@ -5,7 +5,7 @@ Update at every milestone. Be accurate, not optimistic.
 ## Status
 - Current phase: Phase 6 (billing, analytics, AI) complete. Not launched, and not ready to: see `docs/launch-checklist.md`.
 - Phase 0 accepted 2026-12-18. Phase 1 accepted 2026-12-18. Phase 2 accepted 2026-12-19. Phase 3 accepted 2026-12-22. Phase 6 accepted 2026-12-22.
-- Last quality gate run: 2026-12-22 (Phase 6, all gates, see gate log).
+- Last full quality gate run: 2026-12-22 (Phase 6, all gates). Latest run: 2026-12-27 (dashboard layout, all but Lighthouse), see gate log.
 
 ## Completed functionality
 ### Phase 0
@@ -66,6 +66,9 @@ Update at every milestone. Be accurate, not optimistic.
 - **Analytics:** views, visitors, referrers, countries, devices, searches, subscribers, email and widget numbers, for any period, plus results per update. No cookies; Do Not Track respected; `/docs/privacy` (D57).
 - **AI:** draft from notes, rewrite a GitHub draft, rewrite in the workspace's voice, title and summary, category and tags, edit a selection, translate, digest, and links to similar updates. Review panel with a diff, streaming with Stop, History marks AI text. Off by default, Pro only, limited and logged. AI cannot publish (D59 to D61).
 - **Local Postgres** moved from 17 to 18 with pgvector (D61).
+
+### After Phase 6
+- **Dashboard layout (D62):** grouped sidebar, one-row toolbar on the updates list with filters in a popover, a category column, and a full-height editor with compact details.
 
 ## Current implementation
 - Updates have a working copy and a published revision. Public routes read only the published revision. Edits to a live update stay private until "Publish changes" (checked by hand and in `tenancy.test.ts`).
@@ -133,3 +136,4 @@ Update at every milestone. Be accurate, not optimistic.
 | 2026-12-22 | Phase 4 | pass | pass | 726/726 pass, 77 not applicable (API contract, scope and cross-tenant tests per operation, documented examples, webhooks, SSRF, import and export, CLI bundle over HTTP, GitHub) | 48/48 pass (adds key to CLI publish to signed webhook, export and import, GitHub release to draft, audit, docs) | 0 serious/critical on all Developers screens, the editor with a source, the audit log and five docs pages, at 1440 and 390 | default theme feed and update page, 3 runs each, mobile profile: Performance 99–100, Accessibility 100, SEO 100 | Grep gate pass. Screenshots in `screenshots/phase-4/` reviewed |
 | 2026-12-22 | Phase 5 | pass | pass | 755/755 pass, 77 not applicable (adds signed links, consent, sending 230 people exactly once through crashes, lost answers, refusals and parallel runners, delivery events, suppression, subscriber dashboard, isolation) | 58/58 pass (adds subscribe to unsubscribe with and without JavaScript, abuse limits, bounce, CSV export, the widget on another origin) | 0 serious/critical on the subscribe, confirm, unsubscribe and preference pages, both emails, subscribers, sent emails, settings, editor, publish confirmation, widget and its docs, at 1440 and 390 (publish confirmation at 1440) | default theme feed, update page and `/subscribe` with the form showing, 3 runs each, mobile profile: Performance 99–100, Accessibility 100, SEO 100 | Grep gate pass. Screenshots in `screenshots/phase-5/` reviewed |
 | 2026-12-22 | Phase 6 | pass | pass | 844/844 pass, 77 not applicable (adds plan limits, webhook order and replay, grace and downgrade, analytics counts and roll-up, AI gating, logging, injection, never-publish, similar updates) | 79/79 pass (78 in one run, then the AI docs page; adds upgrade to downgrade, analytics from real visits, every AI feature, and one walkthrough from sign-up to analytics) | 0 serious/critical on billing, pricing, analytics, AI settings, review panel, similar updates and docs, at 1440 and 390 | default theme feed, update page and `/subscribe`, 3 runs each, mobile profile: Performance 99–100, Accessibility 100, SEO 100 | Grep gate pass. Run on Postgres 18. Screenshots in `screenshots/phase-6/` reviewed |
+| 2026-12-27 | Dashboard layout (D62) | pass | pass | 844/844 pass, 77 not applicable | 80/80 pass (adds filtering and sorting the updates list) | 0 serious/critical in the existing checks, plus the filter popover | not run: public pages unchanged | Grep gate pass. Updates list, editor and sidebar reviewed at 1440, 1100 and 390, light mode |

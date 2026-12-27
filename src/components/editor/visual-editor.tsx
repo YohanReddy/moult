@@ -20,6 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { memo, useEffect, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -220,7 +221,7 @@ function Toolbar({ editor, uploadImage, onEditSelection }: { editor: Editor; upl
       <div
         role="toolbar"
         aria-label="Formatting"
-        className="sticky top-12 z-10 flex flex-wrap items-center gap-0.5 border-b bg-surface px-2 py-1.5 lg:top-0"
+        className="flex flex-wrap items-center gap-0.5"
       >
         <ToolbarButton
           icon={Bold}
@@ -367,6 +368,7 @@ export const VisualEditor = memo(function VisualEditor({
   onReady,
   uploadImage,
   onEditSelection,
+  toolbarSlot,
   className,
 }: {
   initialContent: JSONContent;
@@ -376,6 +378,8 @@ export const VisualEditor = memo(function VisualEditor({
   uploadImage?: ImageUploader;
   /** Offers AI edits of the selected paragraphs. */
   onEditSelection?: (edit: SelectionEdit) => void;
+  /** Where the page wants the formatting buttons. */
+  toolbarSlot: HTMLElement | null;
   className?: string;
 }) {
   const editor = useEditor({
@@ -411,7 +415,7 @@ export const VisualEditor = memo(function VisualEditor({
 
   return (
     <div className={className}>
-      {editable ? <Toolbar editor={editor} uploadImage={uploadImage} onEditSelection={onEditSelection} /> : null}
+      {editable && toolbarSlot ? createPortal(<Toolbar editor={editor} uploadImage={uploadImage} onEditSelection={onEditSelection} />, toolbarSlot) : null}
       <EditorContent editor={editor} />
     </div>
   );

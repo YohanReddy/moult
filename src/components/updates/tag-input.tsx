@@ -18,6 +18,7 @@ export function TagInput({
   suggestions,
   disabled = false,
   describedBy,
+  className,
 }: {
   id: string;
   value: string[];
@@ -25,6 +26,7 @@ export function TagInput({
   suggestions: string[];
   disabled?: boolean;
   describedBy?: string;
+  className?: string;
 }) {
   const [text, setText] = useState("");
   const listId = useId();
@@ -54,6 +56,7 @@ export function TagInput({
         "flex min-h-8 flex-wrap items-center gap-1 rounded-md border border-border-strong bg-surface px-1.5 py-1 transition-colors",
         "focus-within:border-accent focus-within:ring-2 focus-within:ring-ring",
         disabled && "opacity-60",
+        className,
       )}
     >
       {value.map((tag) => (
@@ -79,7 +82,7 @@ export function TagInput({
           maxLength={MAX_TAG_LENGTH}
           disabled={value.length >= MAX_TAGS}
           aria-describedby={describedBy}
-          placeholder={value.length ? "" : "Add a tag"}
+          placeholder={value.length ? "Add another" : "Add a tag"}
           onChange={(event) => {
             // A suggestion picked from the list arrives as one change; add it at once.
             const next = event.target.value;
@@ -88,7 +91,7 @@ export function TagInput({
           }}
           onKeyDown={onKeyDown}
           onBlur={() => text && add(text)}
-          className="h-6 min-w-24 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-fg-faint"
+          className="h-6 min-w-24 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-fg-subtle"
         />
       )}
       <datalist id={listId}>

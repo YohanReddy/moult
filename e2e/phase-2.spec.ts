@@ -183,6 +183,32 @@ test("the updates list works from the keyboard", async () => {
   await capture(owner, "updates-search");
 });
 
+test("the updates list filters and sorts from one row", async () => {
+  await owner.goto(`/app/${slug}/updates`);
+  await settle(owner);
+  await owner.getByRole("button", { name: "Filter", exact: true }).click();
+  const popover = owner.getByRole("dialog", { name: "Filter updates" });
+  await popover.getByRole("combobox", { name: "Product" }).click();
+  await owner.getByRole("option", { name: "Pier Cloud" }).click();
+  await expect(owner).toHaveURL(/product=/);
+  await expect(popover).toBeVisible();
+  await settle(owner);
+  await expectAccessible(owner);
+  await owner.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+  await expect(owner.getByRole("button", { name: "Filter, 1 active" })).toBeVisible();
+  await expect(owner.getByRole("link", { name: title })).toBeVisible();
+  await owner.getByRole("button", { name: "Remove filter Product: Pier Cloud" }).click();
+  await expect(owner).not.toHaveURL(/product=/);
+
+  await owner.getByRole("button", { name: "Sort: Last edited, Newest first" }).click();
+  await owner.getByRole("menuitemradio", { name: "Title" }).click();
+  await expect(owner).toHaveURL(/sort=title/);
+  await owner.getByRole("button", { name: "Sort: Title, Z to A" }).click();
+  await owner.getByRole("menuitemradio", { name: "A to Z" }).click();
+  await expect(owner).toHaveURL(/dir=asc/);
+});
+
 test("categories reorder from the keyboard", async () => {
   await owner.goto(`/app/${slug}/categories`);
   await settle(owner);
